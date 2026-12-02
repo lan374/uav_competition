@@ -1,0 +1,36 @@
+# 仿真前视相机标定参数；必须与 Gazebo 相机插件的分辨率和视场角一致。
+# 修改图像尺寸或相机 FOV 后必须重新计算内参，不能只改 image_width/image_height。
+
+# 原始图像宽度（像素）。
+image_width: 640
+# 原始图像高度（像素）。
+image_height: 480
+# 标定对象名称，仅用于标识相机。
+camera_name: front_cam
+
+# 3×3 相机内参矩阵 K，data 按行排列：[fx, 0, cx, 0, fy, cy, 0, 0, 1]。
+# fx/fy 是像素焦距，cx/cy 是主点；当前主点位于 640×480 图像中心。
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [320.0, 0.0, 320.0, 0.0, 320.0, 240.0, 0.0, 0.0, 1.0]
+
+# ROS/OpenCV 针孔相机畸变模型名称。
+distortion_model: plumb_bob
+# 畸变系数 [k1, k2, p1, p2, k3]；仿真理想相机全部为 0。
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.0, 0.0, 0.0, 0.0, 0.0]
+
+# 3×3 图像校正旋转矩阵 R；单目理想相机不做额外校正，因此为单位阵。
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+
+# 3×4 投影矩阵 P；单目情况下最后一列为 0，前 3×3 与校正后内参一致。
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [320.0, 0.0, 320.0, 0.0, 0.0, 320.0, 240.0, 0.0, 0.0, 0.0, 1.0, 0.0]

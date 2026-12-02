@@ -1,0 +1,16 @@
+material NPU/RingQR
+{
+    technique
+    {
+        pass
+        {
+            lighting off
+
+            texture_unit
+            {
+                texture nwpu.png
+                filtering none
+            }
+        }
+    }
+}

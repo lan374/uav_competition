@@ -1,0 +1,154 @@
+# Gazebo 穿框任务主控参数。
+# 除特别说明外：长度单位为米（m），时间单位为秒（s），角度单位为弧度（rad）。
+# 所有绝对坐标必须位于 frames/map_frame 中；修改场景模型后应重新测量并同步修改。
+
+system:
+  # 场地安全确认开关。false 时 start 服务会拒绝起飞；完成全部测量后才改为 true。
+  site_configured: true
+
+frames:
+  # 定位、任务点、圆框估计和规划路径共同使用的全局坐标系名称。
+  map_frame: world
+
+flight:
+  # 固定飞行高度，也是期望圆心高度；当前对应 easy_world.world 的 hoop_red。
+  fixed_height_m: 2.75066
+  # 无人机水平包络半径；规划障碍物会按该半径膨胀，不能只填机身中心尺寸。
+  vehicle_radius_m: 0.15
+  # 无人机相对中心的上下半高；用于穿框时校验三维净空。
+  vehicle_half_height_m: 0.06
+  # 机体包络之外额外保留的安全距离；越大越安全，但可通行区域越少。
+  safety_clearance_m: 0.08
+  # 发布起飞指令后等待底层起飞桥接完成的时间，期间主控不发送水平速度。
+  takeoff_wait_s: 3.5
+  # 底部 ToF 小于该值时认为已经接近地面，仅在降落阶段使用。
+  landed_tof_threshold_m: 0.20
+  # ToF 连续低于落地阈值达到该时长，才把任务状态置为 COMPLETE。
+  landed_hold_s: 1.0
+
+task_points:
+  # 起飞稳定点。sim.launch 默认出生位置是 (-1.5, -4.0)，修改出生点后必须同步修改。
+  takeoff:
+    # 起飞点在 world 坐标系中的 X 坐标。
+    x_m: -1.50
+    # 起飞点在 world 坐标系中的 Y 坐标。
+    y_m: -4.00
+    # 起飞后期望机头航向；0 表示朝 world 的 +X 方向。
+    yaw_rad: 0.00
+  # 穿框完成后返回的降落点；可与起飞点相同，也可配置为其他已测量位置。
+  landing:
+    # 降落点在 world 坐标系中的 X 坐标。
+    x_m: 1.50
+    # 降落点在 world 坐标系中的 Y 坐标。
+    y_m: 4.00
+    # 到达降落点时的期望机头航向。
+    yaw_rad: 0.00
+
+gate:
+  # 圆环内孔半径；决定是否具有足够穿越净空，必须使用模型或实测真实值。
+  inner_radius_m: 1.05964
+  # 圆环最外沿半径；用于把圆框平面加入规划器的临时禁穿墙。
+  outer_radius_m: 1.23625
+  # 框前对准点到圆心平面的法向距离；过小会来不及完成对准。
+  approach_distance_m: 0.80
+  # 框后确认点到圆心平面的法向距离；必须保证整个机体完全离开圆框。
+  departure_distance_m: 0.80
+  # 接受视觉圆心高度与固定飞行高度之间的最大差值。
+  height_tolerance_m: 0.20
+
+perception_stage:
+  # true：依次飞往 explore_path.points 并旋转识别；false：只在起飞点原地旋转。
+  # 单目圆环可能存在姿态双解，建议保持 true，用平移基线进行多视角消歧。
+  use_explore_perception: true
+
+  rotate_scan:
+    # 每次扫描期望旋转的角度间隔；0.52 rad 约等于 30°。
+    yaw_step_rad: 0.52
+    # 每个航向到达后保持稳定并收集图像的最短时间。
+    dwell_s: 1.0
+
+  explore_path:
+    # 探索观察点按列表顺序执行；各点应保持圆框可见并形成明显的平移基线。
+    points:
+      - name: observation_01
+        # 第一个观察点 X 坐标。
+        x_m: -1.50
+        # 第一个观察点 Y 坐标。
+        y_m: -4.00
+      - name: observation_02
+        # 第二个观察点 X 坐标。
+        x_m: -1.00
+        # 第二个观察点 Y 坐标。
+        y_m: -3.50
+      - name: observation_03
+        # 第三个观察点 X 坐标。
+        x_m: -0.50
+        # 第三个观察点 Y 坐标。
+        y_m: -3.00
+
+    # 探索阶段的圆形禁入区，防止尚未确认圆框姿态时误穿圆框平面。
+    search_exclusion_zones:
+      - name: gate_possible_zone
+        # 禁入区中心 X 坐标，当前取圆框已知的大致位置。
+        x_m: 2.12
+        # 禁入区中心 Y 坐标。
+        y_m: -1.45
+        # 禁入区物理半径；规划时还会叠加机体半径和 safety_clearance_m。
+        radius_m: 1.50
+
+  confirmation:
+    # 同一圆框至少需要多少帧一致观测才允许进入穿框状态。
+    required_frames: 5
+    # 观测历史保留时长；必须覆盖一次旋转和观察点之间的移动时间。
+    observation_window_s: 180.0
+    # 最新有效圆框观测允许的最大数据龄；超时观测不会用于确认。
+    latest_observation_timeout_s: 0.80
+    # 图像时间戳与用于坐标变换的定位时间戳之间允许的最大差值。
+    image_pose_time_slop_s: 0.05
+    # 两帧候选圆心距离小于该值时才会关联为同一圆框。
+    association_distance_m: 0.15
+    # 两帧候选法向航向差小于该值时才会关联为同一圆框。
+    association_yaw_rad: 0.15
+    # 已关联观测的圆心坐标标准差上限；越小越严格，但更难确认。
+    max_position_std_m: 0.03
+    # 已关联观测的法向航向标准差上限。
+    max_yaw_std_rad: 0.08
+    # 用于消除单目姿态双解的最小观察位置基线；观察点间距应大于此值。
+    ambiguity_baseline_m: 0.15
+
+map:
+  bounds:
+    # 规划地图 X 轴下界；机体安全包络必须保持在边界内。
+    x_min_m: -5.00
+    # 规划地图 X 轴上界。
+    x_max_m: 5.00
+    # 规划地图 Y 轴下界。
+    y_min_m: -5.00
+    # 规划地图 Y 轴上界。
+    y_max_m: 5.00
+  # A* 栅格边长；越小路径更细致但计算量增大，建议不要随意小于 0.10 m。
+  grid_resolution_m: 0.10
+
+  # 固定高度平面内的已知圆形障碍物列表；radius_m 填水平投影外接圆半径。
+  # 示例：[{name: pillar, x_m: 0.0, y_m: 1.0, radius_m: 0.25}]
+  # 规划时会自动再叠加 vehicle_radius_m 与 safety_clearance_m。
+  obstacles: []
+
+validation:
+  # 启动任务时，实测水平位置与 task_points.takeoff 的最大允许偏差。
+  start_position_tolerance_m: 0.15
+  # 定位消息最大允许数据龄；超过该值立即停止输出并中止任务。
+  pose_timeout_s: 0.50
+  # 底部 ToF 消息最大允许数据龄。
+  tof_timeout_s: 0.50
+  # 导航状态和控制指令最大允许中断时间。
+  navigation_timeout_s: 0.50
+  state_timeout_s:
+    # TAKEOFF 状态最长允许时间。
+    takeoff: 45.0
+    # RECOGNIZE 状态最长允许时间；应覆盖全部观察点和旋转扫描。
+    recognize: 300.0
+    # CROSS 状态最长允许时间，包含框前对准和穿至框后点。
+    cross: 90.0
+    # LAND 状态最长允许时间，包含返航与下降确认。
+    land: 60.0

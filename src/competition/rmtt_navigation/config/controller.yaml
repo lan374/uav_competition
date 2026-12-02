@@ -1,0 +1,63 @@
+# 旧独立/兼容入口保留文件：当前实机两阶段不读取此文件。
+# 实机请只修改 rmtt_mission/config/mission.yaml。
+# 第二阶段：定位毯上地图路径跟踪参数。
+# 第一阶段的图像反馈增益在 mission.yaml 的 visual_servo 设置。
+# cmd_vel 使用驱动原数值接口，指令值不自动等于 m/s 或 rad/s。
+
+
+# 第二阶段地图导航坐标系。
+frames:
+  # 地图坐标系名称，必须与 /pose.header.frame_id 和 mission.yaml 的 frames.map_frame 一致。
+  map_frame: map
+
+# 路径跟踪器的运行频率。
+loop:
+  # 每秒更新候选速度和心跳的次数，单位 Hz；20 表示约每 0.05 秒更新一次。
+  control_rate_hz: 20.0
+
+# 第二阶段路径规划设置，起点、终点、地图和雷达区在 mission.yaml 中设置。
+planner:
+  # 规划算法名称；当前代码只支持 python_robotics_astar，请保留此字符串。
+  algorithm: python_robotics_astar
+  # false 只允许栅格前后左右移动，减少斜穿障碍角点；true 允许对角移动，但整条路径仍做连续碰撞复核。
+  allow_diagonal_motion: false
+  # PythonRobotics 目录的绝对路径；空字符串表示自动寻找 仓库 third_party/PythonRobotics。
+  python_robotics_root: ""  # 留空时查找 仓库 third_party/PythonRobotics
+
+# 地图路径跟踪的比例控制、指令限幅和航点到达条件。
+controller:
+  # 误差乘以比例系数得到候选指令；系数越大修正越快，但更容易振荡。
+  proportional_gain:
+    # 水平位置误差（米）到水平指令的系数；输出再根据当前 yaw 转为机体前/左方向。
+    horizontal: 0.70
+    # 高度误差（米）到上下指令的系数；只控制第二阶段，第一阶段使用 mission.yaml 的 height_gain。
+    vertical: 0.60
+    # 航向误差（弧度）到偏航指令的系数；第二阶段保持各航点指定的航向。
+    yaw: 1.00
+  # 驱动指令的最终上限，也限制第一阶段输出。驱动未公开物理单位，不能直接当成速度单位。
+  command_limit:
+    # 水平指令向量的长度上限，不是 x/y 各自可以同时达到的上限；实机穿越标定指令不得超过此值。
+    linear_xy: 0.15
+    # 上下指令的绝对值上限；第一阶段 ToF 定高也使用这个上限。
+    linear_z: 0.12
+    # 偏航指令绝对值上限；第一阶段 max_yaw_command 不得超过此值。
+    angular_z: 0.35
+  # 判定到达当前航点的条件；位置、高度、航向必须同时满足，并保持一段时间。
+  arrival_tolerance:
+    # 到航点的水平距离容差，单位米；过小可能一直无法到点，过大会使路线跟踪粗糙。
+    horizontal_position_m: 0.025
+    # 到航点目标高度的误差容差，单位米。
+    vertical_position_m: 0.030
+    # 到航点目标航向的误差容差，单位弧度；0.08 约为 4.6 度。
+    yaw_rad: 0.080
+    # 上述三个误差连续满足条件的时间，单位秒；之后才切到下一航点或报告 reached。
+    settle_time_s: 0.60
+
+# 地图导航的实时保护条件。
+safety:
+  # 导航器允许的地图位姿最大年龄，单位秒；过期后停止生成有效跟踪指令。建议与 mission.yaml 的 pose_timeout_s 一致。
+  pose_timeout_s: 0.40
+  # 实际位置到当前路径线段的最大允许水平距离，单位米；超过后停止跟踪。
+  # 必须小于 mission.yaml 的 flight.safety_clearance_m；不能为了绕过报错无限调大。
+  max_path_deviation_m: 0.04
+

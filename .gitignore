@@ -1,0 +1,23 @@
+# 本仓库生成的构建、安装及运行文件。
+/build*/
+/devel*/
+/install*/
+/logs/
+/.ros/
+/.catkin_workspace
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.bag
+*.log
+*.o
+*.a
+*.so
+# 原驱动只有这些运行二进制，必须随源码保留，不能当作可重建缓存删除。
+!src/driver/rmtt_driver/scripts/rmtt_core.so
+!src/driver/rmtt_driver/scripts/rmtt_core18.so
+.vscode/
+.idea/
+.agents/
+.codex/
+.aws/

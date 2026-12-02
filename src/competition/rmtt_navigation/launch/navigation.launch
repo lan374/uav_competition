@@ -1,0 +1,8 @@
+<launch>
+  <arg name="pose_topic" default="/pose"/>
+  <arg name="config" default="$(find rmtt_navigation)/config/controller_sim.yaml"/>
+  <node pkg="rmtt_navigation" type="navigation_node.py" name="navigation" output="screen">
+    <rosparam command="load" file="$(arg config)"/>
+    <remap from="pose" to="$(arg pose_topic)"/>
+  </node>
+</launch>

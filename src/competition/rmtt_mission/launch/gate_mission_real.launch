@@ -1,0 +1,32 @@
+<launch>
+  <!-- 实机唯一配置为 mission_config；相机标定已包含其中。驱动单独启动。 -->
+  <arg name="enable_flight" default="false"/>
+  <arg name="pose_topic" default="/pose"/>
+  <arg name="image_topic" default="/image_raw"/>
+  <arg name="imu_topic" default="/imu_data"/>
+  <arg name="range_topic" default="/tof_btm"/>
+  <arg name="cmd_vel_topic" default="/cmd_vel"/>
+  <arg name="takeoff_topic" default="/takeoff"/>
+  <arg name="land_topic" default="/land"/>
+  <arg name="mission_config" default="$(find rmtt_mission)/config/mission.yaml"/>
+
+  <param name="/use_sim_time" type="bool" value="false"/>
+  <!-- 实机仅运行两阶段主控和导航器，不启动依赖 /pose 同步的旧感知节点。 -->
+  <group ns="gate_mission">
+    <node pkg="rmtt_navigation" type="navigation_node.py" name="navigation" output="screen" clear_params="true">
+      <rosparam command="load" file="$(arg mission_config)"/>
+      <remap from="pose" to="$(arg pose_topic)"/>
+    </node>
+    <node pkg="rmtt_mission" type="competition_node.py" name="mission" output="screen" required="true" clear_params="true">
+      <rosparam command="load" file="$(arg mission_config)"/>
+      <param name="enable_flight" type="bool" value="$(arg enable_flight)"/>
+      <remap from="image" to="$(arg image_topic)"/>
+      <remap from="imu" to="$(arg imu_topic)"/>
+      <remap from="pose" to="$(arg pose_topic)"/>
+      <remap from="range" to="$(arg range_topic)"/>
+      <remap from="driver_cmd_vel" to="$(arg cmd_vel_topic)"/>
+      <remap from="driver_takeoff" to="$(arg takeoff_topic)"/>
+      <remap from="driver_land" to="$(arg land_topic)"/>
+    </node>
+  </group>
+</launch>

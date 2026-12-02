@@ -1,0 +1,49 @@
+# hector_quadrotor 固定高度导航与路径跟踪参数。
+# 长度单位为米（m），时间单位为秒（s），角度单位为弧度（rad）。
+
+frames:
+  # 导航输入位姿和任务航点共同使用的全局坐标系。
+  map_frame: world
+
+loop:
+  # 位置控制和状态发布频率；应明显高于相机识别频率。
+  control_rate_hz: 20.0
+
+planner:
+  # 路径搜索算法名称；当前适配层只允许 python_robotics_astar。
+  algorithm: python_robotics_astar
+  # false 使用四邻域，防止从膨胀障碍物角点斜穿；安全任务建议保持 false。
+  allow_diagonal_motion: false
+  # PythonRobotics 根目录；空字符串表示自动查找 仓库 third_party/PythonRobotics。
+  python_robotics_root: ""
+
+controller:
+  proportional_gain:
+    # 水平位置误差到水平速度指令的比例增益；过大容易振荡，过小响应缓慢。
+    horizontal: 0.70
+    # 高度误差到竖直速度指令的比例增益。
+    vertical: 0.60
+    # 航向误差到偏航角速度指令的比例增益。
+    yaw: 1.00
+  command_limit:
+    # 水平合速度绝对上限；不是 X/Y 每轴分别限幅。
+    linear_xy: 0.15
+    # 上升或下降速度指令的绝对上限。
+    linear_z: 0.12
+    # 偏航角速度指令的绝对上限。
+    angular_z: 0.35
+  arrival_tolerance:
+    # 水平误差小于该值才认为水平位置到达。
+    horizontal_position_m: 0.04
+    # 高度误差小于该值才认为高度到达。
+    vertical_position_m: 0.04
+    # 航向误差小于该值才认为朝向到达。
+    yaw_rad: 0.08
+    # 所有误差连续满足阈值达到该时长，才切换到下一个航点。
+    settle_time_s: 0.60
+
+safety:
+  # 导航节点接受的定位最大数据龄；通常与任务主控 pose_timeout_s 保持一致。
+  pose_timeout_s: 0.50
+  # 当前位置到当前规划线段的最大横向偏差；必须小于任务安全余量。
+  max_path_deviation_m: 0.04

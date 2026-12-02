@@ -1,0 +1,3 @@
+<launch>
+  <node pkg="route_planner" type="route_planner_node.py" name="route_planner" output="screen" />
+</launch>

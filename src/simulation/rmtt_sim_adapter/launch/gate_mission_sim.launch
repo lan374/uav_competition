@@ -1,0 +1,55 @@
+<?xml version="1.0"?>
+<launch>
+  <!-- Gazebo 由用户单独启动；本文件只启动接口适配与穿框算法。 -->
+  <arg name="enable_flight" default="false"/>
+  <arg name="start_takeoff_land" default="true"/>
+
+  <arg name="sim_pose_topic" default="/pose"/>
+  <arg name="task_pose_topic" default="/gate_sim/pose"/>
+  <arg name="image_topic" default="/front_cam/camera/image"/>
+  <arg name="range_topic" default="/tof_btm"/>
+  <arg name="cmd_vel_topic" default="/cmd_vel"/>
+  <arg name="takeoff_topic" default="/takeoff"/>
+  <arg name="land_topic" default="/land"/>
+  <arg name="world_frame" default="world"/>
+  <arg name="ground_height_m" default="0.0"/>
+
+  <node pkg="rmtt_sim_adapter" type="simulator_adapter.py"
+        name="simulator_adapter" output="screen">
+    <param name="output_frame_id" value="$(arg world_frame)"/>
+    <param name="range_frame_id" value="base_link"/>
+    <param name="ground_height_m" value="$(arg ground_height_m)"/>
+    <param name="minimum_range_m" value="0.0"/>
+    <param name="maximum_range_m" value="10.0"/>
+    <remap from="sim_pose" to="$(arg sim_pose_topic)"/>
+    <remap from="task_pose" to="$(arg task_pose_topic)"/>
+    <remap from="task_range" to="$(arg range_topic)"/>
+  </node>
+
+  <!-- Python 3 起降桥接：/takeoff、/land -> /cmd_vel。 -->
+  <node if="$(arg start_takeoff_land)" pkg="rmtt_sim_adapter"
+        type="takeoff_land_adapter.py" name="takeoff_land_adapter" output="screen">
+    <param name="takeoff_speed" value="0.40"/>
+    <param name="takeoff_duration_s" value="3.0"/>
+    <param name="land_speed" value="-0.50"/>
+    <param name="land_duration_s" value="10.0"/>
+    <param name="control_rate_hz" value="20.0"/>
+    <remap from="driver_takeoff" to="$(arg takeoff_topic)"/>
+    <remap from="driver_land" to="$(arg land_topic)"/>
+    <remap from="driver_cmd_vel" to="$(arg cmd_vel_topic)"/>
+  </node>
+
+  <include file="$(find rmtt_mission)/launch/mission.launch">
+    <arg name="enable_flight" value="$(arg enable_flight)"/>
+    <arg name="pose_topic" value="$(arg task_pose_topic)"/>
+    <arg name="image_topic" value="$(arg image_topic)"/>
+    <arg name="range_topic" value="$(arg range_topic)"/>
+    <arg name="cmd_vel_topic" value="$(arg cmd_vel_topic)"/>
+    <arg name="takeoff_topic" value="$(arg takeoff_topic)"/>
+    <arg name="land_topic" value="$(arg land_topic)"/>
+    <arg name="mission_config" value="$(find rmtt_mission)/config/mission_sim.yaml"/>
+    <arg name="perception_config" value="$(find rmtt_perception)/config/perception_sim.yaml"/>
+    <arg name="navigation_config" value="$(find rmtt_navigation)/config/controller_sim.yaml"/>
+    <arg name="camera_info_file" value="$(find rmtt_perception)/config/camera_info_sim.yaml"/>
+  </include>
+</launch>

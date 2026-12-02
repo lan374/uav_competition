@@ -1,0 +1,83 @@
+# hector_quadrotor 前视单目相机圆环椭圆识别参数。
+# 长度单位为米（m），时间单位为秒（s），像素阈值单位为像素（px）。
+
+frames:
+  # 输出圆框绝对位姿所使用的全局坐标系，必须与任务主控一致。
+  map_frame: world
+  # 相机图像遵循 REP-103 光学坐标：X 向右、Y 向下、Z 向前。
+  camera_optical_frame: front_cam_optical_frame
+
+input:
+  # 图像与定位消息时间戳的最大同步误差，超过后拒绝该帧。
+  image_pose_sync_slop_s: 0.05
+  # 图像相对当前 ROS 时间的最大数据龄，防止处理积压的旧图像。
+  max_image_age_s: 0.50
+  # 视觉算法最大运行频率；降低可节省 CPU，但会减少确认帧数。
+  max_detection_rate_hz: 5.0
+
+target:
+  gate:
+    # 圆心绝对高度；用于把单目相对位姿约束到固定高度平面。
+    center_height_m: 2.75066
+    # 圆环内孔真实半径；当前主要使用内孔椭圆解算位姿。
+    inner_radius_m: 1.05964
+    # 圆环外沿真实半径；用于几何一致性和任务安全检查。
+    outer_radius_m: 1.23625
+
+camera_extrinsics:
+  # 相机光心在 base_link 中的位置 [前, 左, 上]。
+  # 当前仿真相机位于机体前方 0.05 m、下方 0.25 m。
+  translation_m: [0.05, 0.00, -0.25]
+  # base_link <- front_cam_optical_frame 的 3×3 旋转矩阵，按行填写。
+  # 当前包含光学坐标轴转换以及绕机体 Y 轴向下俯视 15°；不能当欧拉角填写。
+  rotation_matrix:
+    - [0.000000, -0.258819,  0.965926]
+    - [-1.000000, 0.000000,  0.000000]
+    - [0.000000, -0.965926, -0.258819]
+
+ellipse_detection:
+  # 轮廓初筛时把图像缩放到该宽度；越小越快，但远处小圆环更易丢失。
+  coarse_image_width_px: 480
+  # 候选椭圆短轴最小像素长度；降低可看得更远，也会增加噪声候选。
+  min_minor_axis_px: 14.0
+  # 短轴/长轴最小比例；越小允许观察角越倾斜的圆环。
+  min_axis_ratio: 0.20
+  # 轮廓点到拟合椭圆的归一化误差上限；越小形状检查越严格。
+  max_normalized_fit_error: 0.15
+  # 有效轮廓长度占完整椭圆周长的最小比例，用于拒绝残缺弧线。
+  min_contour_fraction: 0.50
+  # 单帧最多保留的椭圆候选数量，防止复杂背景显著增加解算时间。
+  max_candidate_count: 6
+  color_filter:
+    # true 先按 HSV 红色范围分割；false 则使用灰度/边缘候选。
+    enabled: true
+    # true 只使用具有父轮廓的内孔，避免外轮廓与红色立柱相连后拟合错误。
+    inner_contour_only: true
+    # 形态学开闭运算核尺寸；必须为正奇数，过大会吞掉远处细圆环。
+    morphology_kernel_px: 3
+    # OpenCV HSV 红色跨越 0°，因此使用低色相和高色相两段范围。
+    hsv_ranges:
+      # 红色低色相段：[H, S, V] 下界与上界。
+      - lower: [0, 80, 40]
+        upper: [12, 255, 255]
+      # 红色高色相段：[H, S, V] 下界与上界。
+      - lower: [168, 80, 40]
+        upper: [179, 255, 255]
+
+pose_estimation:
+  # 接受的最大相机到圆心距离；更远时小椭圆噪声会显著放大位置误差。
+  max_detection_distance_m: 6.0
+  # 三维圆环重投影到图像后与观测椭圆的最大平均误差。
+  max_ring_reprojection_error_px: 8.0
+  # 构造三维圆周和计算重投影误差时的均匀采样点数量。
+  circle_sample_count: 96
+  # 全局初始化阶段搜索圆框法向航向的离散样本数量。
+  yaw_sample_count: 36
+  # 进入局部细化的最佳初始解数量；越多越稳健但计算越慢。
+  seed_count: 6
+  # 坐标下降局部优化轮数；增加可提高收敛程度，但会增加单帧耗时。
+  refinement_steps: 8
+  # 两个姿态解重投影误差小于该差值时保留为歧义候选，交给多视角消歧。
+  ambiguity_error_margin_px: 1.5
+  # 单帧最多发布的三维位姿候选数量。
+  max_pose_candidate_count: 4

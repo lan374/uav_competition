@@ -1,0 +1,103 @@
+# 旧独立/兼容入口保留文件：当前实机两阶段不读取此文件。
+# 实机请只修改 rmtt_mission/config/mission.yaml。
+# 实机圆环图像检测与旧识别兼容参数。
+# 新两阶段实机主要使用 target、camera_extrinsics、ellipse_detection。
+# 相机内参另由 tt_ws/rmtt_driver/config/camera_info.yaml 提供，此处不要手工填写焦距。
+
+
+# 坐标名称；新实机图像检测不需要地图位姿，旧识别节点仍使用这些名称。
+frames:
+  # 【旧识别节点使用】圆环地图位姿的坐标系，应与任务和导航的 map_frame 一致。
+  map_frame: map
+  # 【旧识别节点使用】相机光学坐标系名称，光学坐标是右、下、前。
+  camera_optical_frame: front_camera_optical
+
+# 【旧识别节点使用，新实机两阶段不读取本段】新程序的时效/频率见 mission.yaml 的 visual_servo。
+input:
+  # 【旧参数】图像与 /pose 的同步容差，单位秒；新穿环阶段不做这种同步。
+  image_pose_sync_slop_s: 0.04
+  # 【旧参数】旧识别节点允许的最大图像年龄，单位秒。
+  max_image_age_s: 0.50
+  # 【旧参数】旧识别节点每秒最多识别次数，单位 Hz。
+  max_detection_rate_hz: 5.0
+
+# 真实目标尺寸；新实机程序会与 mission.yaml 对应尺寸和高度核对。
+target:
+  # 圆环的物理尺寸和环心高度。
+  gate:
+    # 环心离地高度，单位米；必须等于 mission.yaml 的 flight.fixed_height_m。
+    center_height_m: 1.50
+    # 环内孔半径，单位米；等于内径/2，必须与 mission.yaml 的 gate.inner_radius_m 一致。
+    inner_radius_m: 0.40
+    # 环外边缘半径，单位米；必须与 mission.yaml 的 gate.outer_radius_m 一致。
+    outer_radius_m: 0.43
+
+# 相机相对于机体的安装位置与方向，必须按实机确认；它与相机内参标定文件是两回事。
+camera_extrinsics:
+  # 相机光心相对机体原点的位置 [前,左,上]，单位米。
+  # 例如相机在机体原点前方 5 cm，可填 [0.05,0,0]；此例只是含义说明。
+  translation_m: [0.0, 0.0, 0.0]
+  # 3×3 旋转矩阵：机体系向量 = 此矩阵 × 相机光学系向量。
+  # 当前矩阵把“相机前”映射成“机体前”，“相机右”映射成“机体右”，“相机下”映射成“机体下”。
+  # 必须是正交且行列式为 +1 的旋转矩阵，不能在不理解坐标定义时随意改元素。
+  rotation_matrix:
+    - [0.0,  0.0, 1.0]
+    - [-1.0, 0.0, 0.0]
+    - [0.0, -1.0, 0.0]
+
+# 新实机图像闭环和旧识别节点共用的圆环轮廓检测设置。
+ellipse_detection:
+  # 检测时把图像缩小到最多此宽度，单位像素；减小会更快，但远处小圆环可能丢失。
+  # 最终特征仍换算回处理画面的原始分辨率。
+  coarse_image_width_px: 480
+  # 允许的椭圆短轴最小全长，单位像素，指缩小后的检测图；小于此值的轮廓被忽略。
+  min_minor_axis_px: 14.0
+  # 允许进入检测结果的最低短轴/长轴比；过扁的侧面轮廓不识别。
+  # 这只是检测门槛，不是“已对正”门槛；对正门槛是 mission.yaml 的 roundness_threshold。
+  min_axis_ratio: 0.20
+  # 轮廓与拟合椭圆之间允许的最大平均归一化径向误差，无单位；越小形状要求越严格。
+  max_normalized_fit_error: 0.15
+  # 实际轮廓长度至少达到估计椭圆周长的这一比例；无单位，用于过滤过短或不完整轮廓。
+  min_contour_fraction: 0.55
+  # 单帧最多保留的不同椭圆数量，按面积从大到小保留。
+  # 新实机程序要求最终只有一个完整圆环候选；不要设成 1 来掩盖多目标情况。
+  max_candidate_count: 4
+  # 通过颜色寻找环的内孔；颜色不符应改 HSV 范围。新实机闭环要求开启。
+  color_filter:
+    # 新实机必须为 true。false 的灰度边缘模式仅旧识别流程支持，新实机启动会拒绝。
+    enabled: true
+    # 新实机必须为 true：只使用有父轮廓的闭合内孔，避免支柱污染外轮廓和内外径混淆。
+    inner_contour_only: true
+    # 颜色掩膜去噪/补小孔的方形核边长，单位像素；>1 时生效，通常取小奇数，过大会抹掉细环。
+    morphology_kernel_px: 3
+    # 可接受的 HSV 颜色范围列表，各范围取并集。OpenCV 的 H 范围 0~179，S/V 范围 0~255。
+    # 当前两段覆盖红色跨越色相首尾的范围；真实环颜色不同需重新设置。
+    hsv_ranges:
+      # 本段颜色的下界 [H色相,S饱和度,V亮度]，包含边界；降低 S/V 可接受更暗或更淡的颜色，也会增加干扰。
+      - lower: [0, 80, 40]
+        # 本段颜色的上界 [H,S,V]，包含边界；需与 lower 逐项组成合理范围。
+        upper: [12, 255, 255]
+      # 本段颜色的下界 [H色相,S饱和度,V亮度]，包含边界；降低 S/V 可接受更暗或更淡的颜色，也会增加干扰。
+      - lower: [168, 80, 40]
+        # 本段颜色的上界 [H,S,V]，包含边界；需与 lower 逐项组成合理范围。
+        upper: [179, 255, 255]
+
+# 【旧三维识别流程专用，新实机两阶段不读取整段】新方案只使用图像圆度和圆心反馈。
+pose_estimation:
+  # 【旧参数】候选圆环距离相机的最大允许距离，单位米。
+  max_detection_distance_m: 4.0
+  # 【旧参数】三维圆环投影与观测椭圆允许的最大误差，单位像素；越小筛选越严。
+  max_ring_reprojection_error_px: 5.0
+  # 【旧参数】把三维圆环投影到图像时沿圆周取的点数；越多计算越精细，也越慢。
+  circle_sample_count: 96
+  # 【旧参数】在半圈法向角范围内搜索的初始 yaw 数量，至少 12；越多越慢。
+  yaw_sample_count: 36
+  # 【旧参数】保留多少个较好的初始候选做进一步优化；越多计算量越大。
+  seed_count: 6
+  # 【旧参数】细化圆环位置/朝向的步长缩小轮数；越多更精细，也更慢。
+  refinement_steps: 7
+  # 【旧参数】与最佳拟合误差相差不超过此像素值的候选都可保留，交给旧多帧模块判断。
+  ambiguity_error_margin_px: 1.0
+  # 【旧参数】最终最多发布的三维位姿候选数，不是新实机图像圆环数量。
+  max_pose_candidate_count: 4
+

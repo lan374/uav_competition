@@ -1,0 +1,180 @@
+{
+  "adapted_files": [
+    {
+      "path": "src/competition/rmtt_navigation/config/controller.yaml",
+      "original_sha256": "6729951e5e44e631076cc14f88872e7c00feb679b45961c98c60c0b593a7a72e",
+      "new_sha256": "8a7786bec47f9d026ba0a631abac23f798f03a5fe9ec1d5cf7a6fa3ccf1ea33a"
+    },
+    {
+      "path": "src/competition/rmtt_navigation/config/controller_sim.yaml",
+      "original_sha256": "a19e7b0de89bbbd510814486ef53fa0872a910e14e61ca96e2c6d8401325d2d5",
+      "new_sha256": "b6e90901a8e87e4106f610ab21df56368339a53bccdd2dcb51710cf0df67b303"
+    },
+    {
+      "path": "src/competition/rmtt_navigation/src/rmtt_navigation/planner.py",
+      "original_sha256": "7a2d75bcf3459812ca63733d2d0e8a1a5ba99cbe8c1148933420bf2fc5ebdc00",
+      "new_sha256": "80c5c4ed4987842fbf626c6be5c35deaf831aa00147a27e7b6f0410c1c90b975"
+    },
+    {
+      "path": "src/simulation/tianbot_mini/.gitignore",
+      "original_sha256": "ffa3c8b9f5e86aeab280b3d040c82f92ec9ad6611f3cbee1bf8073325098a65a",
+      "new_sha256": "e0cbaf41c29235fec9b1f1d67fba396f7ef25b2a2e45f31bb27ae96c95ccf5e3"
+    },
+    {
+      "path": "src/simulation/tianbot_mini/maps/easy.yaml",
+      "original_sha256": "58092011ccae257742297b554f8f23358939361f86b94b31de75d18a68629615",
+      "new_sha256": "ff40886569ff40237e6f99634bd28b4d475e9849648b202ae8e12635a16a60b9"
+    },
+    {
+      "path": "src/simulation/tianbot_mini/maps/map.yaml",
+      "original_sha256": "4ce2804a0cc575fb45a2852e07737df5d22b32d3bc2d51cdfd174eb1d401c83c",
+      "new_sha256": "9409954175f456f18bcf3a5ee094515cdc6092cc60731cfd1db5a8d52a5881df"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/CMakeLists.txt",
+      "original_sha256": "31b94302d25751208c12ca738a77fc48de0b177e84b00fc5c1597ab894a464d3",
+      "new_sha256": "ff869a84a8ae3a2224a9e0305ef91e4acf3c8604af9da2d6503d8d33b4f36d40"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/config/tracker_pid.cfg",
+      "original_sha256": "a2376307a346e20f15bc7ecfce77a19bc9be4774c3d3f22547d7491a3a74e127",
+      "new_sha256": "6cd8bd752fec19c2ac78864cac48ff8d25f36839385442c052ac40c2faf64047"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/launch/rmtt_face_tracker.launch",
+      "original_sha256": "646f6557c1de43f58c5a023a6cc3cdded31fc5f2cd1c0c777c73815df3c77d44",
+      "new_sha256": "6c43868238247c43e5760f14773880dff53da0e33990470007fbd2e68500708e"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/launch/rmtt_smach_to_pass.launch",
+      "original_sha256": "6b825a4372ebda9ab487c66facbc6e53ae23fcd952ba8075b1df74716f30f470",
+      "new_sha256": "4d4f36ac8dce7fc4e990e82631de27bf4dc9907f3e0769ffa08063ff5e2e3c0e"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/launch/rmtt_tag_tracker.launch",
+      "original_sha256": "81d00c19d31e1f99b1b82a5aa7e54023e2e7fb1bd2c99158cd60615a8950182c",
+      "new_sha256": "af2bbc269c99d28dac13f52cc72b30d82a6e0e602080355049a6ea31a261d541"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/package.xml",
+      "original_sha256": "ed0271d4baedc1d8edaf17f8e4792ad32f2576a2e96959018c27e1cb60a9df49",
+      "new_sha256": "a48ef155a95237fc72ac6898e7cbcb41b42135deaa54cac05cda4f6d466ffd6b"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/scripts/rmtt_face_tracker.py",
+      "original_sha256": "bbb0bb12eaefa7930d7646e7da21c87094d78817b65f5fb87e595099973f8f95",
+      "new_sha256": "a9378f2b978db1499fef23e2d49445ef61a5a84e89e3cb5c04bb2adfb3885310"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_tracker/scripts/rmtt_tag_tracker.py",
+      "original_sha256": "9c4ecd7c89d5c279638ea2e1f7d355f6b5b3ccd1d6d8e3194e6e6a200720d91f",
+      "new_sha256": "13d15f95f0fb03827ce37ae6c7f2ebd5c2e89c1735301b5ccc9b3131e5b07bbe"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_apriltag/CMakeLists.txt",
+      "original_sha256": "d6d8559108628c2bc311258fb012d4e1ae088c3f91a8911304f477ac151d790a",
+      "new_sha256": "48f30d6bf269d71f0949b7742e7fa572abd80074cda9dc2a6a9f5510f8e08247"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_apriltag/launch/detection.launch",
+      "original_sha256": "04fbadf8bcf0fba4b03dca6fb3f7179d20f0500a7a0e39990c7458146ebad327",
+      "new_sha256": "e0e9ef07de4a62b125d4f91f07056e42c9957a0af0e85b2684c8bb23f84055d5"
+    },
+    {
+      "path": "src/simulation/rmtt_sim_apriltag/package.xml",
+      "original_sha256": "6bc472a0dda4a88c60f014b8e7d9406383d085e0767733630241b56dab311258",
+      "new_sha256": "b86cd22cfac1dc762336af673baa914e485f9befc50d9f29d9c03c478dccbc70"
+    },
+    {
+      "path": "docs/TWO_STAGE_MISSION.md",
+      "original_sha256": "a8513b090bce7d6b72ddf8e47b5269f2cad3e6b6ab3c275248517d9bddd3d6db",
+      "new_sha256": "2bb8eda3505e72d61d54d15af71a548886d61b4371139f8551726b07dc9f9fe7"
+    },
+    {
+      "path": "tools/replay_ring_video.py",
+      "original_sha256": "322e21b29cdfb93e4cb414bd8cba1aa69448d79da201ca0f93b40820a3795418",
+      "new_sha256": "2c4e645be7974088b3c2c653b7788fcf68551008afc5eafc4512ee0b239bf56f"
+    },
+    {
+      "path": "scripts/start_uav_real_program.sh",
+      "original_sha256": "0f8510e2adf3d4ad6bf6ca16ed4d948d76bd60f58e77b81d74a746df4da4da28",
+      "new_sha256": "086b714cb8319c2f877e34fd4eda41150d1765f2e3ccbb822ab4e3220b18410e"
+    },
+    {
+      "path": "scripts/open_uav_real_console.sh",
+      "original_sha256": "463ee3567a39e9b01084ab1c5932ece4f60c3d06d84e1c4a42dbc84110b8a983",
+      "new_sha256": "203d81e849171b01605355da0657032e3972e56a67d26f457ab0594987be68d8"
+    },
+    {
+      "path": "scripts/start_uav_program.sh",
+      "original_sha256": "10437b1f4f3e1a5a6bebf88b7e65ee90713a974797caf70d44862cd4bceb82fd",
+      "new_sha256": "d593ed6c40ffc5bcbbf8e1b3354998fb06420c138c2adea157faac2cd33eaff8"
+    },
+    {
+      "path": "scripts/open_uav_console.sh",
+      "original_sha256": "428859a8dadb4a964d4d755e7d392a6d200fc257b421eaf2196b9e5c77762e5e",
+      "new_sha256": "215704627fa42e83241a0a92e25a54fe0bebb4df9350419f81f6432d54aef49e"
+    },
+    {
+      "path": "scripts/start_sim.sh",
+      "original_sha256": "1a53680193d6a3a3af85314b1e1f5c25efb09b551fca2b14e839a86f27189019",
+      "new_sha256": "254d70e6b95fbea183d79c7d72e2a0a5435c70edf928c3e14c6b07623c78ed11"
+    }
+  ],
+  "added_files": [
+    {
+      "path": ".gitignore",
+      "sha256": "f848bdef4903a7790b417f52032a22e3ff4e1c8144de6d210a5f8ef85962fc3f"
+    },
+    {
+      "path": "README.md",
+      "sha256": "5567b6201182e8094ab96a19d858f32dd88e93697cd5e79b926e5454cd36afec"
+    },
+    {
+      "path": "archive/CATKIN_IGNORE",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "archive/README.md",
+      "sha256": "f90c1f487c166cf894fb642d4e810e318920462eff0ff9f4b646293a02c34cc9"
+    },
+    {
+      "path": "config/README.md",
+      "sha256": "242958b826795bcbaeb1f44f7ebe7fd6ea8111c6f571bb542b3f23dfb3e1f3f9"
+    },
+    {
+      "path": "config/mission.yaml",
+      "sha256": "07921f0a16a79f3bb8acf5e7fca05358f8f398eea4f269adc354d07474da7a23",
+      "symlink_target": "../src/competition/rmtt_mission/config/mission.yaml"
+    },
+    {
+      "path": "docs/ARCHITECTURE.md",
+      "sha256": "f7bf7ad8d092c9a3d113e4a7c0b09a5aba9a1c50c04fc6ba9482fce57025e2a2"
+    },
+    {
+      "path": "docs/MIGRATION.md",
+      "sha256": "19250ef05304a81744961c323448c09ec6eb11568ceff7912098adb40a19455b"
+    },
+    {
+      "path": "docs/MIGRATION_SOURCES.json",
+      "sha256": "c8004a1f415a67f1e1a75c5e93f18265b7e9bf75b54fa8891ddc9325ca1eb917"
+    },
+    {
+      "path": "docs/VALIDATION.md",
+      "sha256": "ba963dddd338f8d5aa049aa142f9dc0e54f4501842fc9a36cf9b9f3420ae4e0e"
+    },
+    {
+      "path": "scripts/build.sh",
+      "sha256": "d3283cbf37a6de9a99f7540fdc4cb487500c4f2dfb43363c236d0ab28ca9726b"
+    },
+    {
+      "path": "scripts/test_offline.sh",
+      "sha256": "b3703efce55831bd5b21826f04115a618819040eaf8bc6e8803c8ef9fd23c8c0"
+    },
+    {
+      "path": "tools/verify_repository.py",
+      "sha256": "1ad405dc86e57dd1500f61d82df5f33dbe75fea78859d62609ae1229eff635b1"
+    }
+  ],
+  "note": "Only new-repository paths/names/docs and ignore rules adapted. Original source hashes verified unchanged. Generated Hector Xacro is listed separately in MIGRATION_SOURCES.json; this changes manifest excludes its own hash."
+}

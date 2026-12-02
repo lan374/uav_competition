@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+
+<launch>
+
+    <!-- Simulation Settings -->
+    <arg name="paused" default="false"/>
+    <arg name="use_sim_time" default="true"/>
+    <arg name="gui" default="true"/>
+
+    <!-- Drone Initial Position -->
+    <arg name="drone_x" default="-1.5"/>
+    <arg name="drone_y" default="-4.0"/>
+    <arg name="drone_z" default="0.05"/>
+
+    <!-- Start Gazebo -->
+    <include file="$(find gazebo_ros)/launch/empty_world.launch">
+
+        <arg name="world_name"
+             value="/usr/share/gazebo-11/worlds/empty.world"/>
+
+        <arg name="paused" value="$(arg paused)"/>
+        <arg name="use_sim_time" value="$(arg use_sim_time)"/>
+        <arg name="gui" value="$(arg gui)"/>
+
+    </include>
+
+    <!-- Spawn Hector Quadrotor -->
+    <include file="$(find hector_quadrotor_gazebo)/launch/spawn_quadrotor.launch">
+
+        <arg name="model"
+             value="$(find hector_quadrotor_description)/urdf/quadrotor_hokuyo_utm30lx.gazebo.xacro"/>
+
+        <arg name="x" value="$(arg drone_x)"/>
+        <arg name="y" value="$(arg drone_y)"/>
+        <arg name="z" value="$(arg drone_z)"/>
+
+    </include>
+
+</launch>

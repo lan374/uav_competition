@@ -1,0 +1,35 @@
+<launch>
+  <!-- 驱动和键盘遥控由用户单独启动，本文件不重复启动。 -->
+  <arg name="enable_flight" default="false"/>
+  <arg name="pose_topic" default="/pose"/>
+  <arg name="image_topic" default="/front_cam/camera/image"/>
+  <arg name="range_topic" default="/tof_btm"/>
+  <arg name="cmd_vel_topic" default="/cmd_vel"/>
+  <arg name="takeoff_topic" default="/takeoff"/>
+  <arg name="land_topic" default="/land"/>
+  <arg name="mission_config" default="$(find rmtt_mission)/config/mission_sim.yaml"/>
+  <arg name="perception_config" default="$(find rmtt_perception)/config/perception_sim.yaml"/>
+  <arg name="navigation_config" default="$(find rmtt_navigation)/config/controller_sim.yaml"/>
+  <arg name="camera_info_file" default="$(find rmtt_perception)/config/camera_info_sim.yaml"/>
+  <group ns="gate_mission">
+    <include file="$(find rmtt_navigation)/launch/navigation.launch">
+      <arg name="pose_topic" value="$(arg pose_topic)"/>
+      <arg name="config" value="$(arg navigation_config)"/>
+    </include>
+    <include file="$(find rmtt_perception)/launch/perception.launch">
+      <arg name="pose_topic" value="$(arg pose_topic)"/>
+      <arg name="image_topic" value="$(arg image_topic)"/>
+      <arg name="config" value="$(arg perception_config)"/>
+      <arg name="camera_info_file" value="$(arg camera_info_file)"/>
+    </include>
+    <node pkg="rmtt_mission" type="mission_node.py" name="mission" output="screen">
+      <rosparam command="load" file="$(arg mission_config)"/>
+      <param name="enable_flight" type="bool" value="$(arg enable_flight)"/>
+      <remap from="pose" to="$(arg pose_topic)"/>
+      <remap from="range" to="$(arg range_topic)"/>
+      <remap from="driver_cmd_vel" to="$(arg cmd_vel_topic)"/>
+      <remap from="driver_takeoff" to="$(arg takeoff_topic)"/>
+      <remap from="driver_land" to="$(arg land_topic)"/>
+    </node>
+  </group>
+</launch>

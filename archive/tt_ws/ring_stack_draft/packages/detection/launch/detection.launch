@@ -1,0 +1,3 @@
+<launch>
+  <node pkg="detection" type="detection_node.py" name="detection" output="screen" />
+</launch>

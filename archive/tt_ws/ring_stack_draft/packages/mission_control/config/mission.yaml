@@ -1,0 +1,103 @@
+# 唯一任务参数入口；长度为米，控制角速度为 rad/s，带 _deg 的角度为度。
+# 保留了旧配置已有测量值。0 值仍需填写；确认参数与定位轴向后才能启动任务。
+# map min/max 是实际验证过的定位有效边界，不是直接把毯子长宽当作有效范围。
+# /pose 必须是以定位毯为固定参考、z向上、右手系的机身姿态；不自动猜测轴向。
+# position_scale_m: ROS米制用1.0；仅在实际确认输入是厘米时才用0.01。
+# 所有相机外参暂为0占位，需测量相机朝下角和相机相对机身位置。
+parameters_confirmed: false
+map:
+  frame_id: map
+  length_m: 0.0
+  width_m: 0.0
+  min_xyz_m:
+  - 0.0
+  - 0.0
+  - 0.0
+  max_xyz_m:
+  - 0.0
+  - 0.0
+  - 0.0
+ring:
+  inner_diameter_m: 0.6
+  center_height_m: 0.0
+  before_distance_m: 0.6
+  after_distance_m: 0.6
+landing:
+  x_m: 0.0
+  y_m: 0.0
+  surface_height_m: 0.0
+  hover_height_m: 0.0
+  yaw_deg: 0.0
+camera:
+  frame_id: camera_link
+  pitch_deg: 0.0
+  yaw_deg: 0.0
+  translation_body_m:
+  - 0.0
+  - 0.0
+  - 0.0
+  qr_plane_yaw_offset_deg: 0.0
+localization:
+  convention_confirmed: false
+  input_frame_id: map
+  position_scale_m: 1.0
+  expected_pad_id: 12
+  timeout_s: 0.5
+  image_pose_skew_s: 0.15
+detection:
+  qr_content: nwpu
+  qr_min_side_px: 40.0
+  qr_max_reprojection_error_px: 2.5
+  max_age_s: 0.5
+  width: 360
+  height: 270
+  min_radius_px: 20
+  max_radius_px: 120
+  hough_threshold: 30.0
+  min_range_m: 0.3
+  max_range_m: 4.0
+  max_range_obliquity_deg: 20.0
+acquisition:
+  samples: 8
+  window_s: 2.0
+  position_std_m: 0.05
+  yaw_std_deg: 4.0
+  height_error_m: 0.2
+  search_yaw_rate_rps: 0.15
+  search_timeout_s: 60.0
+planning:
+  spacing_m: 0.05
+  timeout_s: 3.0
+control:
+  kp_position: 0.6
+  kp_yaw: 0.8
+  max_speed_mps: 0.15
+  max_yaw_rate_rps: 0.3
+  acceleration_mps2: 0.2
+  position_tolerance_m: 0.05
+  yaw_tolerance_deg: 4.0
+  dwell_s: 0.6
+flight:
+  takeoff_height_m: 1.0
+  takeoff_timeout_s: 12.0
+  segment_timeout_s: 40.0
+  drone_radius_m: 0.15
+  clearance_m: 0.05
+  cross_yaw_limit_deg: 10.0
+  landed_tof_m: 0.12
+topics:
+  image: /image_raw
+  camera_info: /camera_info
+  pose: /pose
+  pad_id: /mission_pad_id
+  tof: /tof_btm
+  cmd_vel: /cmd_vel
+  takeoff: /takeoff
+  land: /land
+  plane_camera: /detection/plane_orientation_camera
+  ring_camera: /detection/ring_pose_camera
+  ring_map: /mission/ring_pose_map
+  waypoints: /mission/waypoints
+  path: /mission/path
+  target: /mission/target
+  state: /mission/state

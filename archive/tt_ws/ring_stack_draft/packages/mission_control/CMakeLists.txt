@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.0.2)
+project(mission_control)
+find_package(catkin REQUIRED COMPONENTS rospy geometry_msgs sensor_msgs std_msgs std_srvs nav_msgs)
+catkin_python_setup()
+catkin_package()
+catkin_install_python(PROGRAMS scripts/mission_control_node.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION})
+install(DIRECTORY launch/ DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/launch)
+install(DIRECTORY config/ DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/config)
+install(FILES README.md DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})

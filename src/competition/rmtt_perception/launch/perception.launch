@@ -1,0 +1,12 @@
+<launch>
+  <arg name="image_topic" default="/front_cam/camera/image"/>
+  <arg name="pose_topic" default="/pose"/>
+  <arg name="config" default="$(find rmtt_perception)/config/perception_sim.yaml"/>
+  <arg name="camera_info_file" default="$(find rmtt_perception)/config/camera_info_sim.yaml"/>
+  <node pkg="rmtt_perception" type="perception_node.py" name="perception" output="screen">
+    <rosparam command="load" file="$(arg config)"/>
+    <param name="camera_info_file" value="$(arg camera_info_file)"/>
+    <remap from="image" to="$(arg image_topic)"/>
+    <remap from="pose" to="$(arg pose_topic)"/>
+  </node>
+</launch>
