@@ -93,7 +93,8 @@ class CompetitionMission:
     def on_pose(self, msg):
         try:
             pose_values(msg)
-            if msg.header.frame_id == self.cfg['frames']['map_frame']:
+            if (msg.header.frame_id == self.cfg['frames']['map_frame']
+                    and fresh(msg.header.stamp, rospy.Time.now(), self.validation['pose_timeout_s'])):
                 with self.sensor_lock:
                     if self.pose is None or msg.header.stamp > self.pose.header.stamp:
                         self.pose = msg
@@ -362,7 +363,6 @@ class CompetitionMission:
         self.was_blind = self.was_forward and getattr(self, 'using_blind', False)
         if self.was_forward and getattr(self, 'forward_since', None) is None:
             self.forward_since = now
-            self.pose_acquire_since = now
         return result
 
     def control_observation(self, now, yaw):
@@ -377,25 +377,40 @@ class CompetitionMission:
         return observation
 
     def finish_forward(self, now):
+        # A protective stop is not a successful localization handoff.
         self.transition('CARPET', 'acquire_pose', now)
         self.stage_since = now
-        if getattr(self, 'pose_acquire_since', None) is None:
-            self.pose_acquire_since = now
 
     def update_carpet_pose(self, now):
-        earliest = getattr(self, 'pose_acquire_since', None) or self.phase_since
-        if (not self.fresh_pose(now) or self.pose.header.frame_id != self.cfg['frames']['map_frame']
-                or self.pose.header.stamp < earliest):
+        earliest = self.pose_acquire_since
+        if (earliest is None or not self.fresh_pose(now)
+                or self.pose.header.frame_id != self.cfg['frames']['map_frame']
+                or self.pose.header.stamp <= earliest):
             self.stable_poses, self.previous_pose, self.last_pose_stamp = 0, None, None
             return False
-        if self.last_pose_stamp != self.pose.header.stamp:
+        try:
             p, _ = pose_values(self.pose)
-            consecutive = (self.last_pose_stamp is not None and
-                           0 < (self.pose.header.stamp - self.last_pose_stamp).to_sec() <= self.validation['pose_timeout_s'])
-            self.stable_poses = (self.stable_poses + 1 if consecutive and self.previous_pose is not None
-                                 and np.linalg.norm(p - self.previous_pose) <= self.carpet['max_pose_jump_m'] else 1)
-            self.last_pose_stamp, self.previous_pose = self.pose.header.stamp, p
-        return self.stable_poses >= self.carpet['localization_frames']
+        except ValueError:
+            self.stable_poses, self.previous_pose, self.last_pose_stamp = 0, None, None
+            return False
+        # Keep the diagnostic field compatible, but one valid new pose suffices.
+        self.stable_poses = 1
+        self.last_pose_stamp, self.previous_pose = self.pose.header.stamp, p
+        return True
+
+    def start_carpet_navigation(self, now):
+        # Keep the accepted pose unchanged while validating and planning a route.
+        with self.sensor_lock:
+            if not self.update_carpet_pose(now):
+                return False
+            p, _ = pose_values(self.pose)
+            if not self.planner.clear(p[:2], p[:2]):
+                raise ValueError('Carpet entry position conflicts with map bounds or radar exclusion zones')
+            self.send_route(self.carpet['start_xy_m'], now)
+            if self.state == 'RING':
+                self.stage_since = now
+            self.transition('CARPET', 'to_start', now)
+            return True
 
     def _ring_step(self, now):
         result = Twist()
@@ -421,14 +436,14 @@ class CompetitionMission:
                 raise ValueError('Excessive vehicle tilt during committed crossing')
             return result
         result.linear.z = self.height_command()
+        if self.phase == 'traverse' and self.start_carpet_navigation(now):
+            return result
         forward_since = getattr(self, 'forward_since', None)
         if forward_since is not None:
-            if self.update_carpet_pose(now):
-                self.finish_forward(now)
-                return result
             if (self.forward_time >= self.crossing['duration_s'] or
                     (now - forward_since).to_sec() >= self.crossing['max_duration_s']):
                 self.finish_forward(now)
+                self.reason = 'Forward time budget exhausted; motion stopped awaiting post-traverse pose'
                 return result
         if self.phase == 'height':
             if elapsed > self.takeoff['height_timeout_s']:
@@ -551,7 +566,13 @@ class CompetitionMission:
         if ready:
             self.reason = ''
             self.commit_yaw = (wrap(self.initial_yaw + self.servo.fixed_yaw) if self.servo.use_yaw else yaw)
-            self.transition('RING', 'traverse', now)
+            with self.sensor_lock:
+                # Discard pre-traverse cached poses, including a future-dated
+                # cache. Only subsequently received, newer captures may hand off.
+                self.pose = None
+                self.pose_acquire_since = rospy.Time.now()
+                self.stable_poses, self.previous_pose, self.last_pose_stamp = 0, None, None
+                self.transition('RING', 'traverse', now)
             self.blind_allowed = True
             # Keep the approach budget when escalating to the crossing command.
             result.linear.x = self.crossing['forward_command'] * self.servo.forward_scale(
@@ -581,13 +602,8 @@ class CompetitionMission:
             if self.fresh_range(now):
                 result.linear.z = self.height_command()
             if (now - self.phase_since).to_sec() > self.carpet['localization_timeout_s']:
-                raise ValueError('No stable carpet localization after crossing')
-            if self.update_carpet_pose(now):
-                p, _ = pose_values(self.pose)
-                if not self.planner.clear(p[:2], p[:2]):
-                    raise ValueError('Carpet entry position conflicts with map bounds or radar exclusion zones')
-                self.send_route(self.carpet['start_xy_m'], now)
-                self.transition('CARPET', 'to_start', now)
+                raise ValueError('No fresh carpet localization after crossing')
+            self.start_carpet_navigation(now)
             return result
         if not self.fresh_pose(now):
             raise ValueError('Carpet pose expired; navigation stopped')

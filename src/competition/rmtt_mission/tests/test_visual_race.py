@@ -258,33 +258,25 @@ class RaceMissionTest(unittest.TestCase):
         self.assertTrue(self.m.blind_allowed)
         self.assertGreater(command.linear.x, 0)
 
-    def test_stable_pose_handoff_while_forwarding_retains_confirmations(self):
+    def test_first_pose_handoff_while_forwarding_starts_navigation_immediately(self):
         self.prepare('traverse')
         self.m.forward_since = self.m.pose_acquire_since = rospy.Time(99.9)
         self.m.send_route = Mock()
-        for i in range(self.m.carpet['localization_frames']):
-            stamp = 100 + i * .05
-            self.m.pose = waypoint(-1.25, -1.25, 1.7, 0, 'map', rospy.Time.from_sec(stamp))
-            command = self.at(stamp)
-            if i == 0:
-                self.assertEqual(self.m.state, 'RING')
-                # Reusing one pose cannot satisfy the localization count.
-                for _ in range(20):
-                    self.m.ring_step(self.now)
-                self.assertEqual(self.m.stable_poses, 1)
-        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'acquire_pose'))
+        self.m.on_pose(waypoint(-1.25, -1.25, 1.7, 0, 'map', rospy.Time(100)))
+        command = self.at(100)
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'to_start'))
         self.assertEqual(command.linear.x, 0)
-        self.m.carpet_step(self.now)
         self.m.send_route.assert_called_once()
-        self.assertEqual(self.m.phase, 'to_start')
+        self.assertEqual(self.m.stable_poses, 1)
 
-    def test_bad_pose_frame_jump_and_gap_do_not_accumulate(self):
-        self.prepare()
+    def test_single_valid_pose_does_not_require_a_jump_baseline_or_frame_count(self):
+        self.prepare('traverse')
         self.m.pose_acquire_since = rospy.Time(99)
-        for i in range(10):
-            stamp = rospy.Time.from_sec(100 + i * .05)
-            self.m.pose = waypoint(i % 2, 0, 1.7, 0, 'map', stamp)
-            self.assertFalse(self.m.update_carpet_pose(stamp))
+        self.m.carpet['localization_frames'] = 1000
+        self.m.previous_pose = np.array([1000., 1000., 1000.])
+        stamp = rospy.Time(100)
+        self.m.pose = waypoint(0, 0, 1.7, 0, 'map', stamp)
+        self.assertTrue(self.m.update_carpet_pose(stamp))
         self.assertEqual(self.m.stable_poses, 1)
         self.m.pose.header.frame_id = 'wrong'
         self.assertFalse(self.m.update_carpet_pose(stamp))

@@ -69,6 +69,8 @@ roslaunch rmtt_driver rmtt_bringup.launch       # 驱动仍单独启动
 
 PROGRAM 本身不调用任务 start 服务。实机算法仍以 `/image_raw`、`/imu_data`、`/tof_btm`、`/pose` 为输入。
 主控仍是驱动控制指令的唯一比赛算法出口；归档或旧示例控制器不会由实机入口自动启动。
+进入 `traverse` 后，首条有效的新 `/pose` 即接管到比赛起点的导航；进入前缓存不触发接管，
+无定位时仍受原有前进时间预算和等待超时保护。策略与条件详见 [两阶段流程](docs/TWO_STAGE_MISSION.md)。
 
 ## 仿真入口
 
@@ -94,7 +96,9 @@ source devel_isolated/setup.bash
 
 ## Git 与来源
 
-新仓库独立保存版本，未设置远程或推送。迁移前的算法提交为 `096b2b7`（跟踪开关），
+新仓库独立保存版本。基线 `7252e67` 已推送到 `lan374/uav_competition` 的 `main`；
+首条定位接管逻辑及对应测试、文档在该基线之后以独立提交保存。
+迁移前的算法提交为 `096b2b7`（跟踪开关），
 驱动基于 `032685a`，其未提交修改也已按磁盘现状复制。
 [来源清单](docs/MIGRATION_SOURCES.json) 记录每个迁入文件的源路径与原始 SHA-256；
 路径适配的逐文件差异记录在 [docs/MIGRATION_CHANGES.json](docs/MIGRATION_CHANGES.json)。

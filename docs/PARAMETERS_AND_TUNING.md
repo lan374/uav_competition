@@ -65,7 +65,7 @@ detection:
 | `crossing.forward_command` | 0.14 | 闭环穿越最大前进指令；固定 yaw 接近阶段最高使用其一半 |
 | `crossing.duration_s` / `max_duration_s` | 12 / 15 | 累计正向指令时间／首次前进后的总时间上限 |
 | `crossing.max_blind_duration_s` | 3 | 累计无视觉前进上限，仍需最近已对正确认许可 |
-| `carpet_navigation.localization_timeout_s` | 20 | 停止前进后等待稳定定位的时限 |
+| `carpet_navigation.localization_timeout_s` | 20 | 保护停止后等待首条有效的穿越后新定位的时限 |
 | `navigation.controller.lookahead_m` | 0.15 | 连续路径跟踪前视距离；增大可能提前转弯，仍要通过线段碰撞检查 |
 | `navigation.controller.arrival_tolerance.*` | 0.10 m / 0.12 m / 0.10 rad / 0.20 s | 起终点水平、高度、航向及到达确认时间 |
 | `carpet_navigation.land_at_finish` | false | 到终点后悬停；true 才请求降落 |
@@ -81,7 +81,7 @@ detection:
 | `visual_servo.max_tilt_rad` | 0.25 | 机体横滚或俯仰超过此值拒绝正常图像反馈，约 14.3° |
 | `validation.tof_timeout_s` | 0.5 | ToF 时效 |
 | `validation.pose_timeout_s` / `navigation_timeout_s` | 0.4 / 0.4 | 定位／导航心跳与指令时效 |
-| `carpet_navigation.localization_frames` / `max_pose_jump_m` | 8 / 0.15 | 新定位确认帧数／相邻位置跳变门槛 |
+| `carpet_navigation.localization_frames` / `max_pose_jump_m` | 8 / 0.15 | 仅保留兼容默认值，当前首条定位接管不使用这两项 |
 | `detection.min_axis_ratio` | 0.2 | 最小短长轴比，拒绝极扁的拟合 |
 | `detection.min_contour_fraction` | 0.55 | 局部拟合弧线支持度；全图仍有额外 0.65 门槛 |
 | `visual_servo.probe_command` | 0.06 | 非固定 yaw 的横移试探指令 |
@@ -92,6 +92,17 @@ detection:
 
 主控的 `validation.pose_timeout_s` 与导航器的 `navigation.safety.pose_timeout_s` 当前都为 0.4 秒，
 是两处独立检查；若后续修改定位时效，需同时核对这两项，不能只改主控就认为导航同步放宽。
+
+### 首条定位接管的参数边界
+
+进入 `traverse` 时清空此前定位缓存；收到采集时间严格晚于进入时刻的首条有效 `/pose`，
+下一次控制检查即下发到比赛起点的路线，不再等待多帧、相邻位置跳变确认、固定距离或固定前进时长。
+`localization_frames` 和 `max_pose_jump_m` 不再控制接管快慢，不应通过修改这两项调节接管。
+保留坐标系、有限数值、四元数、时间戳及原有地图可通行检查；有效定位收到后仍以 20 Hz 控制周期处理。
+
+12 秒累计前进、3 秒累计无视觉前进、15 秒总前进时间仍为无定位时的保护预算，非正常接管门槛。
+预算耗尽后停止前进，等待定位最多 `localization_timeout_s`；若从未进入 `traverse`，定位也不会跳过穿越状态。
+本次实机参数值全部保持原样，只修改了相关中文注释和接管逻辑。
 
 ## 代码中的筛选常量
 
@@ -131,7 +142,7 @@ detection:
 | 对正确认一直累计不上 | 停车后是否有足够新帧、采集年龄、横移/航向是否持续超差 | aligned_frames、alignment_settle_s、两项角度容差及实际响应 |
 | 接近时越来越慢 | 水平/航向误差、角变化率、限幅和图像延迟 | approach_*、比例/阻尼；不把时间加长当作所有问题的解决办法 |
 | 圆离开画面就停在环前 | 最近对正许可、累计无视觉时间、目标身份是否改变 | 实际画面与运动记录；仿真失败不能直接证明实机应放宽预算 |
-| 已进入定位毯却不接管 | frame_id、时间戳、相邻跳变和连续有效帧 | frames.map_frame、localization_frames、max_pose_jump_m |
+| 已进入定位毯却不接管 | 是否曾进入 traverse、定位采集时间是否晚于进入时刻、frame_id、定位年龄/数值、地图可通行性 | frames.map_frame、validation.pose_timeout_s、地图；不再等待连续帧 |
 
 ## 修改、验证和版本记录
 
@@ -186,12 +197,12 @@ git diff -- config/mission.yaml src/competition/rmtt_mission/config/mission.yaml
 | `visual_servo.target_loss_timeout_s` | `3.0` | 曾锁定圆环后允许等待丢环的时间，秒；等待中停止水平运动，超时降落。 |
 | `visual_servo.stage_timeout_s` | `240.0` | 起飞、定高、搜索、找正和穿越的合计时限，秒；已放宽为 4 分钟。 |
 | `crossing.forward_command` | `0.14` | 闭环穿越的最大前进指令，不是米/秒；实际指令随水平和航向误差减小。 |
-| `crossing.duration_s` | `12.0` | 累计发送正向前进指令的时间上限，秒；沿用原 12 秒试调值，不代表实际距离。 稳定定位可以提前接管，不必跑满；找回目标或进入穿越状态不重置计时。 |
+| `crossing.duration_s` | `12.0` | 累计发送正向前进指令的时间上限，秒；沿用原 12 秒试调值，不代表实际距离。 进入穿越后首条有效新定位即可接管，不必跑满；找回目标或进入穿越状态不重置计时。 |
 | `crossing.max_blind_duration_s` | `3.0` | 已对正确认后允许的累计无视觉前进上限，秒；试调值，不代表已穿过圆环。 找回图像不会清空该预算；耗尽后停止前进并等待定位。 |
 | `crossing.max_duration_s` | `15.0` | 从首次前进开始计算的总时长硬上限，秒，包含中途暂停。 |
 | `carpet_navigation.start_xy_m` | `[-1.25, -1.25]` | 比赛路线起点 [x,y]，米，先到这里再去终点。 |
 | `carpet_navigation.goal_xy_m` | `[1.25, 1.25]` | 比赛路线终点 [x,y]，米。 |
-| `carpet_navigation.localization_timeout_s` | `20.0` | 停止前进后继续等待稳定 /pose 的时限，秒；前进期间已并行积累定位样本。 |
+| `carpet_navigation.localization_timeout_s` | `20.0` | 保护停止前进后继续等待有效新 /pose 的时限，秒；定位必须采集于进入穿越之后。 |
 | `carpet_navigation.stage_timeout_s` | `240.0` | 第二阶段总时限，秒，包括等待定位与两段导航。 |
 | `carpet_navigation.land_at_finish` | `false` | true 到终点后原地降落；false 到点悬停，可调用 land_now。 |
 | `map.bounds.x_min_m` | `-1.5` | 地图 x 的最小值。 |

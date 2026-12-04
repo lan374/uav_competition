@@ -749,7 +749,7 @@ class MissionTest(unittest.TestCase):
         self.assertEqual(self.m.state, 'LAND')
         self.m.land_pub.publish.assert_called_once()
 
-    def test_early_pose_does_not_end_committed_crossing(self):
+    def test_invalid_pose_does_not_end_committed_crossing(self):
         self.airborne('traverse')
         self.m.pose = PoseStamped()
         self.m.pose.header.stamp = self.now
@@ -765,7 +765,7 @@ class MissionTest(unittest.TestCase):
         self.assertEqual(result.linear.x, 0)
         self.m.path_pub.publish.assert_not_called()
 
-    def test_handoff_requires_unique_post_crossing_pose_samples(self):
+    def test_protective_wait_accepts_first_new_post_traverse_pose(self):
         self.airborne('traverse')
         self.m.forward_time = self.m.crossing['duration_s']
         self.m.pose_acquire_since = self.now
@@ -781,12 +781,12 @@ class MissionTest(unittest.TestCase):
         p.header.stamp = rospy.Time(100)
         for _ in range(20):
             self.m.carpet_step(self.now)
-        self.assertEqual(self.m.stable_poses, 1)
+        self.assertEqual(self.m.stable_poses, 0)
         self.m.send_route.assert_not_called()
-        for i in range(1, self.m.carpet['localization_frames']):
-            self.now = rospy.Time.from_sec(100 + i * 0.05)
-            p.header.stamp = self.now
-            self.m.carpet_step(self.now)
+        self.now = rospy.Time.from_sec(100.05)
+        p.header.stamp = self.now
+        self.m.carpet_step(self.now)
+        self.assertEqual(self.m.stable_poses, 1)
         self.assertEqual(self.m.phase, 'to_start')
         self.m.send_route.assert_called_once_with(self.m.carpet['start_xy_m'], self.now)
 
