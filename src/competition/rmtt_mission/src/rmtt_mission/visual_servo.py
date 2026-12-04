@@ -238,6 +238,9 @@ def validate_competition_settings(settings):
     positive(f, ('fixed_height_m', 'takeoff_wait_s', 'landed_tof_threshold_m', 'landed_hold_s'))
     positive({'search_height_m': f.get('search_height_m', f['fixed_height_m'])}, ('search_height_m',))
     positive(c, ('forward_command', 'height_tolerance_m', 'descent_command'))
+    positive(settings['navigation']['safety'], ('pose_timeout_s', 'command_timeout_s'))
+    if not isinstance(settings['navigation']['controller'].get('planar', False), bool):
+        raise ValueError('navigation/controller/planar must be a boolean')
     positive(settings['takeoff'], ('height_tolerance_m', 'vertical_command_limit', 'height_gain',
                                    'stable_time_s', 'stable_height_span_m'))
     if isinstance(f['driver_forward_sign'], bool) or f['driver_forward_sign'] not in (-1, 1):

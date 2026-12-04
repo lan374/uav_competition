@@ -132,7 +132,7 @@ class Planner:
         start = np.asarray(start, dtype=float)
         if not self.obstacle_clear(start, start):
             raise ValueError('Entry pose lies in an inflated obstacle: ' + str(start))
-        if self.inside(start):
+        if self.inside(start, 2.0 * self.resolution):
             return tuple(start)
         x_min, x_max, y_min, y_max = self.bounds
         inset = self.safety_margin + 2.0 * self.resolution
