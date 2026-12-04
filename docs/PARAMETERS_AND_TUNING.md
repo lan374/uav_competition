@@ -1,4 +1,4 @@
-本分支为 A 版，默认 `gate.use_yaw=true`。起始 yaw 策略与两个新增平移搜索参数见 [对照测试](YAW_BRANCH_TESTS.md)。
+本分支为 B 版，默认 `gate.use_yaw=true`。起始 yaw 策略与两个新增平移搜索参数见 [对照测试](YAW_BRANCH_TESTS.md)。
 
 # 实机策略与现场调参
 

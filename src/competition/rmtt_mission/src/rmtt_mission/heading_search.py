@@ -1,10 +1,10 @@
-"""Initial-heading search policy. This branch rotates only before first sighting."""
+"""Initial-heading search policy. This branch searches laterally from the start."""
 import math
 
 from .visual_servo import wrap
 
 
-ROTATE_SEARCH = True
+ROTATE_SEARCH = False
 
 
 class HeadingSearch:
