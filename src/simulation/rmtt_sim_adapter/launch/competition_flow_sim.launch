@@ -1,0 +1,52 @@
+<launch>
+  <!-- 仅仿真流程回归：配置/场景由 run_flow_sim.py 生成，不改实机 YAML。 -->
+  <arg name="mission_config"/>
+  <arg name="world_file"/>
+  <arg name="model_file"/>
+  <arg name="carpet_x" default="1.55"/>
+  <!-- 受控图像只检查状态流转，不代表 Gazebo 渲染识别或实机视觉通过。 -->
+  <arg name="vision_fixture" default="false"/>
+  <arg name="image_topic" default="/front_cam/camera/image"/>
+  <arg name="initial_yaw" default="0"/>
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world_file)"/>
+    <arg name="use_sim_time" value="true"/>
+    <arg name="gui" value="false"/>
+  </include>
+  <!-- 初始朝向在模型生成时设置，避免运行中瞬移改变传感器参考。 -->
+  <param name="robot_description" command="$(find xacro)/xacro '$(arg model_file)' base_link_frame:=base_link world_frame:=world"/>
+  <param name="base_link_frame" value="base_link"/>
+  <param name="world_frame" value="world"/>
+  <node name="spawn_robot" pkg="gazebo_ros" type="spawn_model" output="screen"
+        args="-param robot_description -urdf -model quadrotor -x 0 -y 0 -z 0.05 -Y $(arg initial_yaw)"/>
+  <param name="controller/state_topic" value=""/>
+  <param name="controller/imu_topic" value=""/>
+  <include file="$(find hector_quadrotor_controller)/launch/controller.launch"/>
+  <rosparam command="load" file="$(find hector_quadrotor_model)/param/quadrotor_aerodynamics.yaml"/>
+  <rosparam command="load" file="$(find hector_quadrotor_model)/param/robbe_2827-34_epp1045.yaml"/>
+  <node pkg="rmtt_sim_adapter" type="competition_flow_adapter.py" name="flow_sensors" output="screen" required="true">
+    <param name="carpet_x" value="$(arg carpet_x)"/>
+    <param name="vision_fixture" value="$(arg vision_fixture)"/>
+  </node>
+  <node pkg="rmtt_sim_adapter" type="takeoff_land_adapter.py" name="flow_takeoff_land" output="screen">
+    <param name="takeoff_speed" value="0.40"/>
+    <param name="takeoff_duration_s" value="3.0"/>
+    <param name="land_speed" value="-0.50"/>
+    <param name="land_duration_s" value="10.0"/>
+    <remap from="driver_takeoff" to="/flow/takeoff"/>
+    <remap from="driver_land" to="/flow/land"/>
+    <remap from="driver_cmd_vel" to="/cmd_vel"/>
+  </node>
+  <include file="$(find rmtt_mission)/launch/gate_mission_real.launch">
+    <arg name="enable_flight" value="true"/>
+    <arg name="use_sim_time" value="true"/>
+    <arg name="mission_config" value="$(arg mission_config)"/>
+    <arg name="pose_topic" value="/flow/pose"/>
+    <arg name="range_topic" value="/flow/range"/>
+    <arg name="imu_topic" value="/flow/imu"/>
+    <arg name="image_topic" value="$(arg image_topic)"/>
+    <arg name="cmd_vel_topic" value="/cmd_vel"/>
+    <arg name="takeoff_topic" value="/flow/takeoff"/>
+    <arg name="land_topic" value="/flow/land"/>
+  </include>
+</launch>

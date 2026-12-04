@@ -12,6 +12,7 @@ catkin_package()
 
 catkin_install_python(
   PROGRAMS
+    scripts/competition_flow_adapter.py
     scripts/simulator_adapter.py
     scripts/takeoff_land_adapter.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}

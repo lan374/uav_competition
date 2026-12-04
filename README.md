@@ -8,12 +8,17 @@
 
 - **实机唯一算法配置**：[config/mission.yaml](config/mission.yaml)。这是指向包内配置的相对链接，没有第二份副本。
 - **算法流程、参数与跟踪开关**：[docs/TWO_STAGE_MISSION.md](docs/TWO_STAGE_MISSION.md)。
+- **当前参数、搜索方向和调参顺序**：[docs/PARAMETERS_AND_TUNING.md](docs/PARAMETERS_AND_TUNING.md)。
+- **当前主控的流程仿真及未通过项**：[docs/SIMULATION_FLOW_TESTS.md](docs/SIMULATION_FLOW_TESTS.md)。
 - **模块职责与接口**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - **来源映射和迁移改动**：[docs/MIGRATION.md](docs/MIGRATION.md)。
 - **验证结果**：[docs/VALIDATION.md](docs/VALIDATION.md)。
 
 `detection.enable_tracking: true` 开启帧间跟踪；设 `false` 时每帧独立全图检测。
 两者都保留新帧对齐确认，修改后在地面重启 PROGRAM。
+`gate.use_yaw` 保留为独立策略开关。设为 `false` 时，定高后按
+`visual_servo.search_yaw_direction` 搜索：`cw` 顺时针右转，`ccw` 逆时针左转，均按俯视定义。
+该方向只作用于尚未锁定圆环的搜索，固定 yaw 和锁定后的纠偏不受它强制约束。
 当前相机固定下倾角未知，`mount_pitch_down_deg: 0` 仅保留现有外参，不代表完成标定。
 
 ## 目录
@@ -67,8 +72,23 @@ PROGRAM 本身不调用任务 start 服务。实机算法仍以 `/image_raw`、`
 
 ## 仿真入口
 
+当前两阶段主控使用独立的流程回归入口：
+
+```bash
+source /opt/ros/noetic/setup.bash
+source devel_isolated/setup.bash
+/usr/bin/python3 tools/run_flow_sim.py --case fixed --vision fixture --output /tmp/uav-flow-fixed
+# 将 --case 改为 cw / ccw，分别检查非固定 yaw 的两个搜索方向。
+# --vision gazebo 使用 Gazebo 原生渲染图像；失败时退出码为 1，见仿真报告。
+```
+
+每次使用新的输出目录。测试器创建私有本地 ROS/Gazebo master，加载当前 `competition_node.py`
+和导航器，结束后关闭自己的进程；不启动实机驱动。fixture 模式使用受控图像、短路线及无碰撞的虚拟环，
+只检查状态流转；它通过不代表原生渲染、真实识别或实飞通过。所有仿真覆盖值记录在输出目录，实机 YAML 不改写。
+
 完成 `./scripts/build.sh all` 后，仿真场景入口为 `scripts/start_sim.sh`，算法控制台为
-`scripts/open_uav_console.sh`。仿真参数仍放在各比赛包的 `config/*_sim.yaml`，不与实机 YAML 混用。
+`scripts/open_uav_console.sh`。这两个是保留的旧仿真流程入口，不能用其结果证明当前两阶段主控已通过。
+旧仿真参数仍放在各比赛包的 `config/*_sim.yaml`，不与实机 YAML 混用。
 原同名仿真示例包已改为 `rmtt_sim_tracker` 和 `rmtt_sim_apriltag`，具体命令映射见迁移记录。
 本次未改变场景坐标，也未解决比赛规则与本地裁判的地图差异。
 

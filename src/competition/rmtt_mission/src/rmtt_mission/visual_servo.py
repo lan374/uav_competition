@@ -240,6 +240,8 @@ def validate_competition_settings(settings):
     if v['detection_rate_hz'] > v['control_rate_hz']:
         raise ValueError('Detection rate must not exceed control rate')
     # Search rotation and visual alignment have different command limits.
+    if v['search_yaw_direction'] not in ('cw', 'ccw'):
+        raise ValueError('visual_servo/search_yaw_direction must be cw or ccw')
     # Both still pass through the same final driver yaw limit.
     yaw_limit = settings['navigation']['controller']['command_limit']['angular_z']
     positive({'angular_z': yaw_limit}, ('angular_z',))

@@ -8,7 +8,7 @@
 | `rmtt_perception` | `src/rmtt_perception/image_ring.py` | 灰度圆/椭圆拟合、可选帧间跟踪；不发布飞行指令 |
 | `rmtt_mission` | `scripts/competition_node.py`、`visual_servo.py` | 实机状态机、ToF 定高、水平图像反馈、唯一比赛控制出口 |
 | `rmtt_navigation` | `planner.py`、`scripts/navigation_node.py` | A* 和安全线段检查、路径跟踪，向主控提供候选指令 |
-| `rmtt_sim_adapter` | `launch/gate_mission_sim.launch` | 原仿真接口适配，仍使用旧仿真主控分支 |
+| `rmtt_sim_adapter` | `competition_flow_sim.launch`、`competition_flow_adapter.py` | 当前两阶段主控的独立仿真与受控输入回归；旧 `gate_mission_sim.launch` 仍保留 |
 | `rmtt_apriltag` / `apriltag_ros` | `src/localization` / `src/vendor` | 原实机 AprilTag 辅助功能，非新比赛程序的启动依赖 |
 | `src/legacy` | 原 `rmtt_tracker` 等 | 旧控制器、评分和示例的来源保存，不由新主流程启动 |
 
@@ -36,5 +36,9 @@ flowchart LR
 
 ## 版本边界
 
-本次不重写状态机或改动算法参数。除跟踪开关在旧仓库先完成外，新仓库仅做路径、同名包名称、
+`de28f85` 迁移基线不重写状态机或改动算法参数。除跟踪开关在旧仓库先完成外，该提交仅做路径、同名包名称、
 构建与测试入口适配。旧仿真流程和旧控制器单独归类，避免与当前实机主控混淆。
+
+后续搜索方向改动保留两套 yaw 策略，仅增加非固定 yaw 搜索指令的符号配置。
+仿真入口使用同一主控代码，额外提供模拟 ToF/IMU 和越过测试平面后才发布的定位。
+受控图像模式与 Gazebo 原生相机模式分开记录，不用仿真效果反向修改实机策略。

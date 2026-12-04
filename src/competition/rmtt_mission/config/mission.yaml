@@ -75,7 +75,10 @@ visual_servo:
   image_timeout_s: 0.8
   # 短暂漏检允许保留确认/对正进度的时间，秒；漏检时不平移，等新图像。
   detection_grace_s: 1.2
-  # 仅 use_yaw=false 时使用：搜索圆环的左转指令；更大更快，但可能错过目标。
+  # 仅 use_yaw=false 时使用：从上往下看，cw 为顺时针右转，ccw 为逆时针左转。
+  # 只控制尚未锁定圆环时的搜索方向；锁定后的纠偏方向由图像误差决定。
+  search_yaw_direction: ccw
+  # 搜索旋转指令的正数幅值；方向由上一项决定。更大更快，但可能错过目标。
   # use_yaw=true 时搜索及短暂丢环均保持预设航向，不持续旋转。
   # 不超过下面 navigation.controller.command_limit.angular_z；找正的内部限速与它独立。
   search_yaw_command: 0.3

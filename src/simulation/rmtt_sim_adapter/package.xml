@@ -10,6 +10,7 @@
   <buildtool_depend>catkin</buildtool_depend>
 
   <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
   <depend>rospy</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>
@@ -17,4 +18,11 @@
   <exec_depend>rmtt_mission</exec_depend>
   <exec_depend>rmtt_navigation</exec_depend>
   <exec_depend>rmtt_perception</exec_depend>
+  <exec_depend>cv_bridge</exec_depend>
+  <exec_depend>python3-opencv</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <exec_depend>gazebo_ros</exec_depend>
+  <exec_depend>hector_quadrotor_gazebo</exec_depend>
+  <exec_depend>hector_quadrotor_controller</exec_depend>
+  <exec_depend>hector_quadrotor_model</exec_depend>
 </package>

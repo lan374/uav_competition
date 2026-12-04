@@ -620,6 +620,30 @@ class MissionTest(unittest.TestCase):
         self.assertEqual(result.angular.z, 0)
         self.assertEqual((result.linear.x, result.linear.y), (0, 0))
 
+    def test_search_direction_changes_rotation_without_translation(self):
+        for direction, sign in (('cw', -1), ('ccw', 1)):
+            with self.subTest(direction=direction):
+                self.airborne()
+                self.m.visual['search_yaw_direction'] = direction
+                result = self.m.ring_step(self.now)
+                self.assertAlmostEqual(result.angular.z, sign * self.m.visual['search_yaw_command'])
+                self.assertEqual((result.linear.x, result.linear.y), (0, 0))
+
+    def test_search_direction_does_not_change_fixed_yaw_or_visual_correction(self):
+        self.airborne()
+        self.m.visual['search_yaw_direction'] = 'cw'
+        self.m.servo = VisualServo(self.m.visual, True, 0.2)
+        self.assertGreater(self.m.search_yaw_command(0), 0)
+        self.m.servo = VisualServo(self.m.visual, False, 0)
+        observation = dict(stamp=100, bearing=.1, roundness=.99, diameter_px=300)
+        self.assertGreater(self.m.servo.step(100, observation, 0)[2], 0)
+
+    def test_invalid_search_direction_is_rejected(self):
+        cfg = load('rmtt_mission/config/mission.yaml')
+        cfg['visual_servo']['search_yaw_direction'] = 'left'
+        with self.assertRaisesRegex(ValueError, 'search_yaw_direction'):
+            validate_competition_settings(cfg)
+
     def test_fixed_yaw_search_corrects_heading_drift(self):
         self.airborne()
         self.m.servo = VisualServo(self.m.visual, True, 0.0)

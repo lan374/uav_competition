@@ -339,7 +339,8 @@ class CompetitionMission:
             # Fixed-yaw mode must not spin away from the manually aligned ring.
             return self.servo.heading_command(rospy.Time.now().to_sec(), wrap(
                 self.initial_yaw + self.servo.fixed_yaw - yaw))
-        return self.visual['search_yaw_command']
+        direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
+        return direction * self.visual['search_yaw_command']
 
     def ring_loss_reason(self, now):
         if not fresh(self.image_stamp, now, self.visual['image_timeout_s']):

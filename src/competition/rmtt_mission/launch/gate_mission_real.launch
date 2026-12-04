@@ -1,6 +1,8 @@
 <launch>
   <!-- 实机唯一配置为 mission_config；相机标定已包含其中。驱动单独启动。 -->
   <arg name="enable_flight" default="false"/>
+  <!-- 独立仿真入口可使用仿真时钟；实机默认仍为 false。 -->
+  <arg name="use_sim_time" default="false"/>
   <arg name="pose_topic" default="/pose"/>
   <arg name="image_topic" default="/image_raw"/>
   <arg name="imu_topic" default="/imu_data"/>
@@ -10,7 +12,7 @@
   <arg name="land_topic" default="/land"/>
   <arg name="mission_config" default="$(find rmtt_mission)/config/mission.yaml"/>
 
-  <param name="/use_sim_time" type="bool" value="false"/>
+  <param name="/use_sim_time" type="bool" value="$(arg use_sim_time)"/>
   <!-- 实机仅运行两阶段主控和导航器，不启动依赖 /pose 同步的旧感知节点。 -->
   <group ns="gate_mission">
     <node pkg="rmtt_navigation" type="navigation_node.py" name="navigation" output="screen" clear_params="true">

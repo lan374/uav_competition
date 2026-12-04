@@ -15,6 +15,10 @@ roslaunch --nodes rmtt_mission gate_mission_real.launch
 roslaunch --nodes rmtt_driver rmtt_bringup.launch
 if rospack find rmtt_sim_adapter >/dev/null 2>&1; then
   roslaunch --nodes rmtt_sim_adapter gate_mission_sim.launch
+  roslaunch --nodes rmtt_sim_adapter competition_flow_sim.launch \
+    mission_config:="$ROOT/config/mission.yaml" \
+    world_file:="$(rospack find hector_quadrotor_demo)/worlds/drone_rings.world" \
+    model_file:="$(rospack find hector_quadrotor_description)/urdf/quadrotor_hokuyo_utm30lx.gazebo.xacro"
 else
   printf 'Simulation launch check skipped: run scripts/build.sh all to build optional packages.\n'
 fi
