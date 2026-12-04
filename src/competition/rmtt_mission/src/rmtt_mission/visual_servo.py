@@ -231,49 +231,18 @@ def validate_competition_settings(settings):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError('%s must be a finite positive number' % key)
 
-    v, f, c, carpet = (settings[k] for k in ('visual_servo', 'flight', 'crossing', 'carpet_navigation'))
-    positive(v, ('control_rate_hz', 'detection_rate_hz', 'image_imu_slop_s', 'imu_timeout_s',
-                 'max_tilt_rad', 'height_gain', 'search_yaw_command',
-                 'target_loss_timeout_s', 'detection_grace_s', 'stage_timeout_s'))
-    if isinstance(v['target_lock_frames'], bool) or not isinstance(v['target_lock_frames'], int) or v['target_lock_frames'] < 2:
-        raise ValueError('visual_servo/target_lock_frames must be an integer >= 2')
-    if v['detection_rate_hz'] > v['control_rate_hz']:
-        raise ValueError('Detection rate must not exceed control rate')
-    # Search rotation and visual alignment have different command limits.
+    v, f, c = (settings[k] for k in ('visual_servo', 'flight', 'crossing'))
+    positive(v, ('control_rate_hz', 'detection_rate_hz', 'height_gain', 'image_timeout_s',
+                 'bearing_tolerance_rad', 'alignment_settle_s', 'lateral_gain',
+                 'max_lateral_command', 'yaw_gain', 'yaw_tolerance_rad', 'search_yaw_command'))
+    positive(f, ('fixed_height_m', 'takeoff_wait_s', 'landed_tof_threshold_m', 'landed_hold_s'))
+    positive({'search_height_m': f.get('search_height_m', f['fixed_height_m'])}, ('search_height_m',))
+    positive(c, ('forward_command', 'height_tolerance_m', 'descent_command'))
+    positive(settings['takeoff'], ('height_tolerance_m', 'vertical_command_limit', 'height_gain',
+                                   'stable_time_s', 'stable_height_span_m'))
+    if isinstance(f['driver_forward_sign'], bool) or f['driver_forward_sign'] not in (-1, 1):
+        raise ValueError('flight/driver_forward_sign must be -1 or 1')
     if v['search_yaw_direction'] not in ('cw', 'ccw'):
         raise ValueError('visual_servo/search_yaw_direction must be cw or ccw')
-    # Both still pass through the same final driver yaw limit.
-    yaw_limit = settings['navigation']['controller']['command_limit']['angular_z']
-    positive({'angular_z': yaw_limit}, ('angular_z',))
-    if v['search_yaw_command'] > yaw_limit:
-        raise ValueError('visual_servo/search_yaw_command=%.3f exceeds navigation/controller/command_limit/angular_z=%.3f'
-                         % (v['search_yaw_command'], yaw_limit))
-    positive(f, ('fixed_height_m', 'vehicle_radius_m', 'vehicle_half_height_m', 'safety_clearance_m',
-                 'takeoff_wait_s', 'landed_tof_threshold_m', 'landed_hold_s'))
-    positive(settings['takeoff'], ('height_tolerance_m', 'height_timeout_s', 'vertical_command_limit', 'height_gain', 'stable_time_s'))
-    positive(settings['validation'], ('pose_timeout_s', 'tof_timeout_s', 'navigation_timeout_s'))
-    positive(settings['validation']['state_timeout_s'], ('land',))
-    positive(carpet, ('max_pose_jump_m', 'localization_timeout_s', 'stage_timeout_s'))
-    count = carpet['localization_frames']
-    if isinstance(count, bool) or not isinstance(count, int) or count < 2:
-        raise ValueError('carpet_navigation/localization_frames must be an integer >= 2')
-    for key in ('start_xy_m', 'goal_xy_m'):
-        values = carpet[key]
-        if len(values) != 2 or not all(isinstance(x, (int, float)) and math.isfinite(x) for x in values):
-            raise ValueError('carpet_navigation/%s must contain two finite coordinates' % key)
-    if not isinstance(carpet['land_at_finish'], bool):
-        raise ValueError('land_at_finish must be a boolean')
-    positive(c, ('max_duration_s', 'duration_s', 'forward_command', 'max_blind_duration_s'))
-    positive(v, ('approach_bearing_rad', 'approach_yaw_rad'))
-    for key in ('lateral_damping', 'yaw_integral_gain'):
-        if not math.isfinite(v[key]) or v[key] < 0:
-            raise ValueError('visual_servo/%s must be finite and nonnegative' % key)
-    if c['duration_s'] > c['max_duration_s']:
-        raise ValueError('Crossing duration exceeds its configured maximum')
-    if v['detection_grace_s'] >= v['target_loss_timeout_s']:
-        raise ValueError('Detection grace must be shorter than target loss timeout')
-    # Physical dimensions still check the vehicle fits, without estimating range.
-    envelope = math.hypot(f['vehicle_radius_m'], f['vehicle_half_height_m']
-                          + settings['takeoff']['height_tolerance_m']) + f['safety_clearance_m']
-    if envelope >= settings['gate']['inner_radius_m']:
-        raise ValueError('Vehicle envelope leaves insufficient gate clearance')
+    if not isinstance(settings['gate']['use_yaw'], bool) or not math.isfinite(settings['gate']['fixed_yaw_rad']):
+        raise ValueError('Invalid fixed heading configuration')

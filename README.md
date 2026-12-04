@@ -6,20 +6,22 @@
 
 ## 从哪里开始
 
-- **实机唯一算法配置**：[config/mission.yaml](config/mission.yaml)。这是指向包内配置的相对链接，没有第二份副本。
-- **算法流程、参数与跟踪开关**：[docs/TWO_STAGE_MISSION.md](docs/TWO_STAGE_MISSION.md)。
+- **实机策略与调参配置**：[config/mission.yaml](config/mission.yaml)。这是指向包内配置的相对链接，没有第二份副本。
+- **算法流程、方案与示例对应关系**：[docs/TWO_STAGE_MISSION.md](docs/TWO_STAGE_MISSION.md)。
 - **当前参数、搜索方向和调参顺序**：[docs/PARAMETERS_AND_TUNING.md](docs/PARAMETERS_AND_TUNING.md)。
 - **当前主控的流程仿真及未通过项**：[docs/SIMULATION_FLOW_TESTS.md](docs/SIMULATION_FLOW_TESTS.md)。
 - **模块职责与接口**：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - **来源映射和迁移改动**：[docs/MIGRATION.md](docs/MIGRATION.md)。
 - **验证结果**：[docs/VALIDATION.md](docs/VALIDATION.md)。
 
-`detection.enable_tracking: true` 开启帧间跟踪；设 `false` 时每帧独立全图检测。
-两者都保留新帧对齐确认，修改后在地面重启 PROGRAM。
-`gate.use_yaw` 保留为独立策略开关。设为 `false` 时，定高后按
-`visual_servo.search_yaw_direction` 搜索：`cw` 顺时针右转，`ccw` 逆时针左转，均按俯视定义。
-该方向只作用于尚未锁定圆环的搜索，固定 yaw 和锁定后的纠偏不受它强制约束。
-当前相机固定下倾角未知，`mount_pitch_down_deg: 0` 仅保留现有外参，不代表完成标定。
+实机检测直接沿用原 `rmtt_circle_detection.py`：原图缩放到 360×270，每帧取最大霍夫圆，默认关闭帧间关联。
+流程为：1.7 米识别并水平对准，原地降至 1.4 米后持续前进。
+圆心上下位置不影响高度；从开始降高起不再根据圆环纠偏，环出画也不打断穿越。
+策略、方向、高度、升降响应、圆半径范围、对准条件、穿越、导航到点及终点动作均显式可调。
+标定与比赛地图统一使用代码默认值，任务和导航共享。`detection.hough_threshold` 调节检测灵敏度。蓝十字表示机体前向在图像中的投影，
+不直接使用窗口中心。修改后在地面重启 PROGRAM。
+`gate.use_yaw=false` 时搜索方向由 `visual_servo.search_yaw_direction` 决定。
+1.7 米识别、水平对准后降至 1.4 米直穿，就是处理相机下视角的策略。
 
 ## 目录
 

@@ -8,6 +8,19 @@ import numpy as np
 class RingImageDetector:
     def __init__(self, settings, camera, border_px=8):
         e = settings['ellipse_detection']
+        self.hough_threshold = e.get('hough_threshold')
+        if self.hough_threshold is not None and (not math.isfinite(self.hough_threshold) or self.hough_threshold <= 0):
+            raise ValueError('detection/hough_threshold must be positive')
+        self.hough_min_radius = e.get('min_radius_px', 60)
+        self.hough_max_radius = e.get('max_radius_px', 120)
+        if (isinstance(self.hough_min_radius, bool) or isinstance(self.hough_max_radius, bool)
+                or not isinstance(self.hough_min_radius, int) or not isinstance(self.hough_max_radius, int)
+                or not 0 < self.hough_min_radius < self.hough_max_radius):
+            raise ValueError('Circle radii must be positive integer pixels with min < max')
+        self.circle_threshold = e.get('circle_confidence_threshold')
+        if self.circle_threshold is not None and (isinstance(self.circle_threshold, bool)
+                or not 0 < self.circle_threshold <= 1):
+            raise ValueError('detection/circle_confidence_threshold must be in (0, 1]')
         self.enable_tracking = e.get('enable_tracking', True)
         if not isinstance(self.enable_tracking, bool):
             raise ValueError('detection/enable_tracking must be a boolean')
@@ -24,6 +37,7 @@ class RingImageDetector:
         if (not np.all(np.isfinite(original_k)) or not np.all(np.isfinite(distortion))
                 or min(original_k[0, 0], original_k[1, 1]) <= 0):
             raise ValueError('Camera calibration contains non-finite values')
+        self.raw_k, self.distortion = original_k.copy(), distortion.copy()
         focal = math.sqrt(original_k[0, 0] * original_k[1, 1])
         self.K = original_k.copy()
         self.K[0, 0] = self.K[1, 1] = focal
@@ -124,6 +138,12 @@ class RingImageDetector:
         if (max(axes) > 2 * max(shape) or not 0 <= center[0] < shape[1]
                 or not 0 <= center[1] < shape[0]):
             return None
+        roundness = min(axes) / max(axes)
+        if self.circle_threshold is not None:
+            # Score the original shape before fitting a circular outline.
+            diameter = float(np.mean(axes))
+            ellipse = (center, (diameter, diameter), 0.0)
+            axes = ellipse[1]
         local, rot = self.coordinates(ellipse, points)
         residual = np.abs(np.linalg.norm(local, axis=1) - 1)
         radial = residual < max(0.02, 2.0 / (min(axes) / 2))
@@ -138,10 +158,15 @@ class RingImageDetector:
         # An isolated tangent pixel on a square corner is not a visible arc.
         coverage = np.count_nonzero(np.bincount(bins, minlength=36) >= 2) / 36.0
         error = float(np.mean(residual[mask]))
-        if (coverage < self.cfg['min_contour_fraction']
+        confidence = float(roundness * coverage * max(0.0, 1.0 - error))
+        if self.circle_threshold is not None:
+            if confidence < self.circle_threshold:
+                return None
+        elif (coverage < self.cfg['min_contour_fraction']
                 or error > self.cfg['ellipse_fit_error']):
             return None
-        return dict(ellipse=ellipse, coverage=coverage, fit_error=error)
+        return dict(ellipse=ellipse, coverage=coverage, fit_error=error,
+                    circle_confidence=confidence)
 
     def edges(self, gray, valid=None):
         scale = min(1.0, self.cfg['coarse_width'] / gray.shape[1])
@@ -255,8 +280,76 @@ class RingImageDetector:
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
         small, edges, points, gradients, scale = self.edges(gray)
         selected = self.choose(self.candidates(small, edges, points, gradients))
-        self.reason = '' if selected else 'No supported circle/ellipse outline detected'
+        self.reason = '' if selected else 'No circle above confidence threshold'
         return ([dict(selected, ellipse=self.scaled(selected['ellipse'], 1 / scale))] if selected else []), cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
+
+    def aim_pixel(self):
+        """Body-forward ray projected into the undistorted camera image."""
+        ray = self.rotation.T @ np.array([1.0, 0.0, 0.0])
+        if ray[2] <= 0:
+            raise ValueError('Camera mounting puts body-forward behind the image')
+        pixel = self.K @ ray
+        return pixel[:2] / pixel[2]
+
+    def detect_hough(self, bgr, stamp):
+        """Original rmtt_circle_detection.py pipeline; no image rectification."""
+        if not self.enable_tracking or (self.last is not None and stamp - self.last['stamp'] > self.memory_s):
+            self.reset(keep_clock=True)
+        # Match the example: resize raw image first, grayscale, median filter,
+        # HoughCircles, round candidates, then select the largest circle.
+        image = cv2.resize(bgr, (360, 270))
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY) if image.ndim == 3 else image
+        circles = cv2.HoughCircles(cv2.medianBlur(gray, 5), cv2.HOUGH_GRADIENT,
+                                  dp=1, minDist=70, param1=50,
+                                  param2=self.hough_threshold, minRadius=self.hough_min_radius,
+                                  maxRadius=self.hough_max_radius)
+        image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image.copy()
+        forward = self.rotation.T @ np.array([1.0, 0.0, 0.0])
+        projected, _ = cv2.projectPoints(forward.reshape(1, 1, 3), np.zeros(3), np.zeros(3),
+                                         self.raw_k, self.distortion)
+        aim = projected[0, 0] * (360 / self.width, 270 / self.height)
+        cv2.drawMarker(image, tuple(np.rint(aim).astype(int)), (255, 0, 0), cv2.MARKER_CROSS, 15, 1)
+        if circles is None:
+            self.reason = 'No Hough circle detected'
+            return None, image
+        rounded = np.uint16(np.around(circles))[0]
+        candidates = rounded.astype(float) * (self.width / 360, self.height / 270, self.width / 360)
+        if self.enable_tracking and self.last is not None:
+            previous_center = np.array([self.last['u'], self.last['v']])
+            previous_radius = self.last['diameter_px'] / 2
+            chosen = min(candidates, key=lambda c:
+                         np.linalg.norm(c[:2] - previous_center) / previous_radius
+                         + abs(c[2] - previous_radius) / previous_radius)
+        else:
+            chosen = max(candidates, key=lambda c: c[2])
+        u, v, radius = chosen
+        if self.enable_tracking and self.last is None:
+            self.track_id += 1
+        # Detection stays in the original image. Only convert its selected center
+        # to a body-frame ray for the existing horizontal controller.
+        normalized = cv2.undistortPoints(np.array([[[u, v]]], dtype=np.float64),
+                                          self.raw_k, self.distortion)[0, 0]
+        ray = self.rotation @ np.array([*normalized, 1.0])
+        if ray[0] <= 0:
+            self.reason = 'Circle ray is behind the aircraft'
+            return None, image
+        observation = dict(stamp=float(stamp), u=u, v=v, diameter_px=2 * radius,
+                           roundness=1.0, ellipse=((u, v), (2 * radius, 2 * radius), 0.0),
+                           bearing=math.atan2(ray[1], ray[0]),
+                           elevation=math.atan2(ray[2], math.hypot(ray[0], ray[1])),
+                           track_id=self.track_id if self.enable_tracking else None,
+                           tracking_mode='hough', tracking_enabled=self.enable_tracking,
+                           aim_u=float(aim[0] * self.width / 360),
+                           aim_v=float(aim[1] * self.height / 270))
+        self.last = observation if self.enable_tracking else None
+        self.reason = ''
+        for x, y, r in rounded:
+            cv2.circle(image, (int(x), int(y)), int(r), (0, 255, 0), 2)
+            cv2.circle(image, (int(x), int(y)), 2, (0, 255, 255), 2)
+        cv2.putText(image, 'cx=%d cy=%d r=%d' % (
+            round(u * 360 / self.width), round(v * 270 / self.height), round(radius * 360 / self.width)),
+            (8, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 255), 1)
+        return observation, image
 
     def detect(self, bgr, stamp, level_from_body=None):
         if bgr.shape[:2] != (self.height, self.width):
@@ -265,6 +358,8 @@ class RingImageDetector:
             self.reason = 'Image timestamp is not newer than the previous frame'
             return None, cv2.cvtColor(bgr, cv2.COLOR_GRAY2BGR) if bgr.ndim == 2 else bgr.copy()
         self.last_frame_stamp = stamp
+        if self.hough_threshold is not None:
+            return self.detect_hough(bgr, stamp)
         if not self.enable_tracking:
             # Independent detections retain only the input timestamp guard.
             self.reset(keep_clock=True)
@@ -296,7 +391,7 @@ class RingImageDetector:
             mode = ('reacquire' if previous is not None else 'detect') if self.enable_tracking else 'detect_only'
         image = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         if selected is None:
-            self.reason = 'Target temporarily unobserved; retaining identity' if self.last is not None else 'No supported circle/ellipse outline detected'
+            self.reason = 'Target temporarily unobserved; retaining identity' if self.last is not None else 'No circle above confidence threshold'
             cv2.putText(image, self.reason, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 180, 255), 1)
             return None, image
         ellipse = self.scaled(selected['ellipse'], 1 / scale)
@@ -323,11 +418,12 @@ class RingImageDetector:
                            elevation=math.atan2(body_ray[2], math.hypot(body_ray[0], body_ray[1])),
                            ellipse=ellipse, track_id=identity, tracking_mode=mode,
                            tracking_enabled=self.enable_tracking,
-                           coverage=selected['coverage'], fit_error=selected['fit_error'])
+                           coverage=selected['coverage'], fit_error=selected['fit_error'],
+                           circle_confidence=selected['circle_confidence'])
         self.last, self.reason = observation if self.enable_tracking else None, ''
         cv2.ellipse(image, ellipse, (0, 255, 0), 2)
         cv2.circle(image, (round(u), round(v)), 4, (0, 0, 255), -1)
-        cv2.putText(image, 'id=%s %s bearing=%+.2f deg support=%.2f' % (
-            identity if identity is not None else '-', mode, math.degrees(observation['bearing']), selected['coverage']),
+        cv2.putText(image, 'id=%s %s bearing=%+.2f deg confidence=%.2f' % (
+            identity if identity is not None else '-', mode, math.degrees(observation['bearing']), selected['circle_confidence']),
             (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 1)
         return observation, image
