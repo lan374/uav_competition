@@ -234,7 +234,10 @@ def validate_competition_settings(settings):
     v, f, c = (settings[k] for k in ('visual_servo', 'flight', 'crossing'))
     positive(v, ('control_rate_hz', 'detection_rate_hz', 'height_gain', 'image_timeout_s',
                  'bearing_tolerance_rad', 'alignment_settle_s', 'lateral_gain',
-                 'max_lateral_command', 'yaw_gain', 'yaw_tolerance_rad', 'search_yaw_command'))
+                 'max_lateral_command', 'yaw_gain', 'yaw_tolerance_rad', 'search_yaw_command',
+                 'search_lateral_command', 'search_leg_s'))
+    if v['search_lateral_command'] > v['max_lateral_command']:
+        raise ValueError('search_lateral_command exceeds max_lateral_command')
     positive(f, ('fixed_height_m', 'takeoff_wait_s', 'landed_tof_threshold_m', 'landed_hold_s'))
     positive({'search_height_m': f.get('search_height_m', f['fixed_height_m'])}, ('search_height_m',))
     positive(c, ('forward_command', 'height_tolerance_m', 'descent_command'))

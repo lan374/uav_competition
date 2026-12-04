@@ -220,12 +220,14 @@ class MissionTest(unittest.TestCase):
         self.assertGreater(result.angular.z, 0)
         self.assertEqual(result.linear.x, 0)
 
-    def test_fixed_yaw_search_holds_initial_heading_instead_of_spinning(self):
+    def test_reacquisition_holds_initial_heading_instead_of_spinning(self):
         self.airborne()
         self.m.servo = VisualServo(self.m.visual, True, 0.0)
+        self.m.heading_search_state().observe(0, 0, 0)
         result = self.m.ring_step(self.now)
         self.assertEqual(result.angular.z, 0)
-        self.assertEqual((result.linear.x, result.linear.y), (0, 0))
+        self.assertEqual(result.linear.x, 0)
+        self.assertGreater(result.linear.y, 0)
 
     def test_search_direction_changes_rotation_without_translation(self):
         for direction, sign in (('cw', -1), ('ccw', 1)):
@@ -247,6 +249,7 @@ class MissionTest(unittest.TestCase):
         self.airborne()
         self.m.servo = VisualServo(self.m.visual, True, 0.0)
         self.m.initial_yaw = 0.2
+        self.m.heading_search_state().observe(0, 0, .2)
         result = self.m.ring_step(self.now)
         self.assertGreater(result.angular.z, 0)
         self.assertLessEqual(result.angular.z, self.m.visual['max_yaw_command'])

@@ -1,0 +1,113 @@
+"""Initial-yaw crossing variants: real mission ticks and bidirectional search."""
+import math
+import unittest
+
+import rospy
+from tf.transformations import quaternion_from_euler
+
+import test_competition as helpers
+from rmtt_mission.heading_search import HeadingSearch, ROTATE_SEARCH
+
+
+class HeadingSearchTest(unittest.TestCase):
+    def setUp(self):
+        helpers.MissionTest.setUp(self)
+        helpers.MissionTest.airborne(self)
+        self.m.servo = helpers.VisualServo(self.m.visual, True, 0)
+        self.m.heading_search = HeadingSearch(self.m.visual)
+
+    def step(self, stamp, bearing=None, yaw=0):
+        self.now = rospy.Time.from_sec(stamp)
+        self.m.range.header.stamp = self.m.imu.header.stamp = self.now
+        q = quaternion_from_euler(0, 0, yaw)
+        o = self.m.imu.orientation
+        o.x, o.y, o.z, o.w = q
+        self.m.observation = None if bearing is None else dict(stamp=stamp, bearing=bearing)
+        return self.m.ring_step(self.now)
+
+    def test_branch_search_before_first_sighting(self):
+        command = self.step(100)
+        if ROTATE_SEARCH:
+            self.assertGreater(command.angular.z, 0)
+            self.assertEqual(command.linear.y, 0)
+        else:
+            self.assertEqual(command.angular.z, 0)
+            self.assertGreater(command.linear.y, 0)
+        self.assertEqual(command.linear.z, 0)
+
+    def test_return_yaw_and_center_together_then_never_resume_rotation_search(self):
+        command = self.step(100, bearing=.1, yaw=.4)
+        self.assertLess(command.angular.z, 0)
+        self.assertGreater(command.linear.y, 0)
+        self.assertEqual(command.linear.x, 0)
+        command = self.step(100.1, yaw=.4)
+        self.assertLess(command.angular.z, 0)
+        # Missing-circle search is lateral in the reference frame during rotation.
+        map_forward = math.cos(.4) * command.linear.x - math.sin(.4) * command.linear.y
+        self.assertAlmostEqual(map_forward, 0)
+        self.assertGreater(command.linear.y, 0)
+        self.assertFalse(self.m.heading_search.command(100.1, .4, 0)[2])
+
+    def test_centered_ring_cannot_commit_with_wrong_heading(self):
+        self.step(100, bearing=0, yaw=.2)
+        self.step(101, bearing=0, yaw=.2)
+        self.assertEqual(self.m.phase, 'align')
+        self.assertIsNone(self.m.aligned_since)
+
+    def test_commit_exact_reference_and_keep_it_through_lowering_and_forward(self):
+        self.step(100, bearing=0, yaw=.01)
+        self.step(101, bearing=0, yaw=.01)
+        self.assertEqual(self.m.phase, 'descend')
+        self.assertEqual(self.m.commit_yaw, 0)  # Do not latch current residual .01.
+        cmd = self.step(101.1, yaw=.08)
+        self.assertLess(cmd.angular.z, 0)
+        self.assertLess(cmd.linear.z, 0)
+        self.assertEqual((cmd.linear.x, cmd.linear.y), (0, 0))
+        self.m.range.range = self.m.flight['fixed_height_m']
+        cmd = self.step(101.2, yaw=.08)
+        self.assertEqual(self.m.phase, 'traverse')
+        cmd = self.step(130, yaw=.08)
+        self.assertEqual(cmd.linear.x, self.m.crossing['forward_command'])
+        self.assertEqual(cmd.linear.z, 0)
+        self.assertLess(cmd.angular.z, 0)
+
+    def test_angle_wrap_returns_short_way_and_missing_imu_holds(self):
+        self.m.initial_yaw = math.pi - .01
+        cmd = self.step(100, bearing=0, yaw=-math.pi + .1)
+        self.assertLess(cmd.angular.z, 0)
+        self.m.imu.header.stamp = rospy.Time(99)
+        cmd = self.m.ring_step(self.now)
+        self.assertEqual((cmd.linear.x, cmd.linear.y, cmd.linear.z, cmd.angular.z), (0, 0, 0, 0))
+
+    def test_start_requires_measured_initial_yaw(self):
+        self.m.state, self.m.flight_owned = 'IDLE', False
+        self.m.imu = None
+        result = self.m.start(None)
+        self.assertFalse(result.success)
+        self.m.takeoff_pub.publish.assert_not_called()
+
+    def test_sweep_reverses_and_covers_both_sides_without_expanding(self):
+        policy = HeadingSearch(self.m.visual)
+        policy.found = True
+        position, minimum, maximum = 0., 0., 0.
+        directions = set()
+        for i in range(201):
+            _, lateral, rotate = policy.command(i * .1, 0, 0)
+            self.assertFalse(rotate)
+            position += lateral * .1
+            minimum, maximum = min(minimum, position), max(maximum, position)
+            directions.add(1 if lateral > 0 else -1)
+        self.assertEqual(directions, {-1, 1})
+        self.assertLess(minimum, -.08)
+        self.assertGreater(maximum, .08)
+        # Command-time envelope, not a claim about actual aircraft displacement.
+        limit = policy.speed * policy.leg_time + 3 * policy.speed * .1
+        self.assertLessEqual(max(abs(minimum), abs(maximum)), limit)
+        policy.pause()
+        before = policy.elapsed
+        policy.command(1000, 0, 0)
+        self.assertEqual(policy.elapsed, before)
+
+
+if __name__ == '__main__':
+    unittest.main()

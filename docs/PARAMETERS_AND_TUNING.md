@@ -1,3 +1,5 @@
+本分支为 A 版，默认 `gate.use_yaw=true`。起始 yaw 策略与两个新增平移搜索参数见 [对照测试](YAW_BRANCH_TESTS.md)。
+
 # 实机策略与现场调参
 
 配置入口：`config/mission.yaml`。参数按实际调试动作分组，落地后重启 PROGRAM 生效。

@@ -18,6 +18,7 @@ from std_srvs.srv import Trigger, TriggerResponse
 from tf.transformations import quaternion_matrix, euler_from_quaternion
 
 from rmtt_mission.configuration import resolve_settings, perception_settings
+from rmtt_mission.heading_search import HeadingSearch
 from rmtt_mission.visual_servo import VisualServo, clip, wrap, validate_competition_settings
 from rmtt_perception.image_ring import RingImageDetector
 from rmtt_navigation.geometry import fresh, pose_values, waypoint
@@ -249,6 +250,8 @@ class CompetitionMission:
             raise ValueError('Mission already started; restart the program on the ground to reset')
         if not self.fresh_range(now):
             raise ValueError('Waiting for bottom ToF for fixed-height flight')
+        if self.servo.use_yaw and not self.fresh_imu(now):
+            raise ValueError('Initial-heading crossing requires a fresh IMU before takeoff')
         if not fresh(self.image_stamp, now, self.visual['image_timeout_s']):
             raise ValueError('Waiting for a current camera image')
         if min(pub.get_num_connections() for pub in (self.velocity_pub, self.takeoff_pub, self.land_pub)) == 0:
@@ -264,6 +267,7 @@ class CompetitionMission:
                     self.validate_start(now)
                     self.initial_yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else 0.0
                 self.servo.reset()
+                self.heading_search = HeadingSearch(self.visual)
                 self.cancel_navigation()
                 self.flight_owned = True
                 self.seen_ring = False
@@ -339,6 +343,11 @@ class CompetitionMission:
                 self.initial_yaw + self.servo.fixed_yaw - yaw))
         direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
         return direction * self.visual['search_yaw_command']
+
+    def heading_search_state(self):
+        if not hasattr(self, 'heading_search'):
+            self.heading_search = HeadingSearch(self.visual)
+        return self.heading_search
 
     def ring_loss_reason(self, now):
         if not fresh(self.image_stamp, now, self.visual['image_timeout_s']):
@@ -421,10 +430,16 @@ class CompetitionMission:
                 self.transition('RING', 'height', now)
             return None
         if not self.fresh_range(now):
+            if self.servo.use_yaw:
+                self.heading_search_state().pause()
             self.reason = 'Waiting for bottom ToF; holding position'
             return result
+        if self.servo.use_yaw and not self.fresh_imu(now):
+            self.heading_search_state().pause()
+            self.reason = 'Waiting for IMU to hold initial heading'
+            return result
         # Use ToF to reach the search/crossing height. Once lowering is finished,
-        # send zero vertical RC during the timed pass; do not climb back on ToF error.
+        # send zero vertical RC during the pass; do not climb back on ToF error.
         if self.phase != 'traverse':
             result.linear.z = self.height_command()
         yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else self.initial_yaw
@@ -495,7 +510,17 @@ class CompetitionMission:
             self.phase = 'search'
             self.reason = self.ring_loss_reason(now)
             if self.servo.use_yaw and self.fresh_imu(now):
-                result.angular.z = self.search_yaw_command(yaw)
+                reference = wrap(self.initial_yaw + self.servo.fixed_yaw)
+                x, y, rotate = self.heading_search_state().command(now.to_sec(), yaw, reference)
+                result.linear.x, result.linear.y = x, y
+                if rotate:
+                    direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
+                    result.angular.z = direction * self.visual['search_yaw_command']
+                    self.reason = 'Rotating to find ring before initial-heading alignment'
+                else:
+                    result.angular.z = clip(self.visual['yaw_gain'] * wrap(reference - yaw),
+                                            min(self.visual['max_yaw_command'], self.limits['angular_z']))
+                    self.reason = 'Holding initial heading; sweeping left/right for ring'
             elif not self.servo.use_yaw:
                 direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
                 result.angular.z = direction * self.visual['search_yaw_command']
@@ -503,23 +528,29 @@ class CompetitionMission:
         self.seen_ring, self.last_seen = True, rospy.Time.from_sec(observation['stamp'])
         self.phase = 'align'
         bearing = observation['bearing']
+        if self.servo.use_yaw:
+            self.heading_search_state().observe(bearing, yaw, self.initial_yaw + self.servo.fixed_yaw)
         # Camera right/down/forward has already become body forward/left/up.
         # Hold heading and translate left/right; never chase image y with altitude.
         result.linear.y = clip(self.visual['lateral_gain'] * math.tan(bearing),
                                self.visual['max_lateral_command'])
         heading_error = wrap(self.initial_yaw + self.servo.fixed_yaw - yaw)
         if self.servo.use_yaw and self.fresh_imu(now):
-            result.angular.z = clip(self.visual['yaw_gain'] * heading_error, self.limits['angular_z'])
+            result.angular.z = clip(self.visual['yaw_gain'] * heading_error,
+                                    min(self.visual['max_yaw_command'], self.limits['angular_z']))
         aligned = abs(bearing) <= self.visual['bearing_tolerance_rad']
         if self.servo.use_yaw:
             aligned = aligned and self.fresh_imu(now) and abs(heading_error) <= self.visual['yaw_tolerance_rad']
         self.reason = 'Horizontal alignment: bearing=%+.1f deg' % math.degrees(bearing)
+        if self.servo.use_yaw:
+            self.reason += ', initial-heading error=%+.1f deg' % math.degrees(heading_error)
+        rospy.loginfo_throttle(1.0, self.reason)
         if aligned:
             result.linear.y = 0.0
             if getattr(self, 'aligned_since', None) is None:
                 self.aligned_since = now
             if (now - self.aligned_since).to_sec() >= self.visual['alignment_settle_s']:
-                self.commit_yaw = yaw
+                self.commit_yaw = wrap(self.initial_yaw + self.servo.fixed_yaw) if self.servo.use_yaw else yaw
                 rospy.loginfo('Ring aligned: bearing=%+.3f rad, yaw=%+.3f rad; lowering in place',
                               bearing, yaw)
                 self.transition('RING', 'descend', now)
