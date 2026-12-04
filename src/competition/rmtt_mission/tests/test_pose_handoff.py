@@ -22,7 +22,10 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.m.observation = dict(stamp=self.now.to_sec(), bearing=0, roundness=1, diameter_px=300)
         self.m.target_lock_count = self.m.visual['target_lock_frames']
         self.m.target_lock_stamp = self.now.to_sec()
-        self.m.servo.step = Mock(return_value=(0, 0, 0, True))
+        self.m.aligned_since = self.now - rospy.Duration(self.m.visual['alignment_settle_s'] + .01)
+        self.m.ring_step(self.now)
+        self.assertEqual(self.m.phase, 'descend')
+        self.m.range.range = self.m.flight['fixed_height_m']
         self.m.ring_step(self.now)
         self.assertEqual((self.m.state, self.m.phase), ('RING', 'traverse'))
 
@@ -115,27 +118,10 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.commit()
         self.assertIsNone(self.m.pose)
 
-    def test_pose_cutoff_uses_actual_entry_time_not_control_tick_start(self):
-        self.airborne('search')
-        self.m.observation = dict(stamp=100, bearing=0, roundness=1, diameter_px=300)
-        self.m.target_lock_count = self.m.visual['target_lock_frames']
-        self.m.servo.step = Mock(return_value=(0, 0, 0, True))
-        tick_start = self.now
-        self.now = rospy.Time.from_sec(100.1)
-        self.m.ring_step(tick_start)
-        self.assertEqual(self.m.pose_acquire_since, self.now)
-        self.m.send_route = Mock()
-        self.advance(100.2)
-        self.m.on_pose(self.pose(rospy.Time.from_sec(100.05)))
-        self.m.ring_step(self.now)
-        self.m.send_route.assert_not_called()
-        self.m.on_pose(self.pose())
-        self.m.ring_step(self.now)
-        self.m.send_route.assert_called_once()
 
-    def test_valid_pose_takes_priority_over_forward_budget_stop(self):
+    def test_valid_pose_ends_forward_even_after_long_wait(self):
         self.airborne('traverse')
-        self.m.forward_time = self.m.crossing['duration_s']
+        self.advance(130)
         self.m.send_route = Mock()
         self.m.on_pose(self.pose())
         command = self.m.ring_step(self.now)
@@ -143,48 +129,68 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.assertEqual(command.linear.x, 0)
         self.m.send_route.assert_called_once()
 
-    def test_no_pose_stops_on_budget_then_times_out_to_landing(self):
-        for budget in ('forward', 'wall', 'blind'):
-            with self.subTest(budget=budget):
-                self.airborne('traverse')
-                self.m.send_route = Mock()
-                self.m.land_pub.reset_mock()
-                if budget == 'forward':
-                    self.m.forward_time = self.m.crossing['duration_s']
-                elif budget == 'wall':
-                    self.m.forward_since = self.now - rospy.Duration(self.m.crossing['max_duration_s'] + 1)
-                else:
-                    self.m.blind_time = self.m.crossing['max_blind_duration_s']
-                command = self.m.ring_step(self.now)
-                self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'acquire_pose'))
-                self.assertEqual((command.linear.x, command.linear.y), (0, 0))
-                self.m.send_route.assert_not_called()
-                self.advance(self.now.to_sec() + self.m.carpet['localization_timeout_s'] + .1)
-                self.m.tick(None)
-                self.assertEqual(self.m.state, 'LAND')
-                self.m.land_pub.publish.assert_called_once()
-                self.m.send_route.assert_not_called()
 
-    def test_budget_before_traverse_cannot_enable_pose_handoff(self):
-        self.airborne('search')
-        self.m.forward_since = rospy.Time(99)
-        self.m.forward_time = self.m.crossing['duration_s']
-        self.m.send_route = Mock()
-        self.m.ring_step(self.now)
-        self.m.on_pose(self.pose())
-        self.m.carpet_step(self.now)
-        self.m.send_route.assert_not_called()
-        self.assertEqual(self.m.phase, 'acquire_pose')
-
-    def test_existing_map_entry_check_still_rejects_unsafe_pose(self):
+    def test_radar_entry_still_rejects_unsafe_pose_with_real_planner(self):
         self.airborne('traverse')
-        self.m.planner.clear.return_value = False
+        self.m.planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
         self.m.send_route = Mock()
-        self.m.on_pose(self.pose())
+        self.m.on_pose(waypoint(-.3, -.45, 1.4, 0, 'map', self.now))
         self.m.tick(None)
         self.assertEqual(self.m.state, 'LAND')
         self.m.send_route.assert_not_called()
         self.m.land_pub.publish.assert_called_once()
+
+    def test_last_flight_pose_hands_off_with_reduced_radar_margin(self):
+        self.airborne('traverse')
+        self.m.planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
+        self.assertAlmostEqual(self.m.planner.safety_margin, .10)
+        self.m.on_pose(waypoint(-.19, -1.06, 1.4, 0, 'map', self.now))
+        self.m.tick(None)
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'to_start'))
+        self.m.path_pub.publish.assert_called_once()
+        self.m.land_pub.publish.assert_not_called()
+
+    def test_outside_pose_enters_map_then_publishes_start_route(self):
+        import math
+        self.airborne('traverse')
+        self.m.planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
+        self.m.on_pose(waypoint(-1.8, -1.25, 1.4, math.pi / 2, 'map', self.now))
+        self.m.tick(None)
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'enter_map'))
+        self.m.path_pub.publish.assert_not_called()
+        self.m.land_pub.publish.assert_not_called()
+        self.m.tick(None)
+        cmd = self.m.velocity_pub.publish.call_args.args[0]
+        self.assertAlmostEqual(cmd.linear.x, 0, places=7)
+        self.assertLess(cmd.linear.y, 0)  # map +x becomes body right at yaw +90 degrees.
+        self.assertAlmostEqual(abs(cmd.linear.y), self.m.limits['linear_xy'])
+        self.assertEqual(cmd.linear.z, 0)
+        # Crossing just into the allowed boundary does not start A* on an edge cell.
+        self.advance(100.1)
+        edge = self.m.planner.bounds[0] + self.m.planner.safety_margin + .001
+        self.m.on_pose(waypoint(edge, -1.25, 1.4, math.pi / 2, 'map', self.now))
+        self.m.tick(None)
+        self.assertEqual(self.m.phase, 'enter_map')
+        x, y = self.m.entry_xy
+        self.advance(100.2)
+        # Inside the map is enough; do not require 2.5 cm accuracy at the entry point.
+        self.m.on_pose(waypoint(x, y + .10, 1.4, math.pi / 2, 'map', self.now))
+        self.m.tick(None)
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'to_start'))
+        route = self.m.path_pub.publish.call_args.args[0]
+        end = route.path.poses[-1].pose.position
+        self.assertEqual([end.x, end.y], self.m.carpet['start_xy_m'])
+        self.m.land_pub.publish.assert_not_called()
+
+    def test_entry_point_avoids_radar_and_routes_around_it_inside_map(self):
+        planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
+        for start in ((-1.8, -1.25), (1.8, 1.25), (0, -1.8), (0, 1.8)):
+            with self.subTest(start=start):
+                entry = planner.entry_point(start)
+                self.assertTrue(planner.inside(entry))
+                self.assertTrue(planner.obstacle_clear(start, entry))
+                path = planner.plan(entry, self.m.carpet['start_xy_m'])
+                self.assertTrue(all(planner.clear(a, b) for a, b in zip(path[:-1], path[1:])))
 
 
 if __name__ == '__main__':

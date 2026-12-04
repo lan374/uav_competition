@@ -1,5 +1,5 @@
 <launch>
-  <!-- 实机唯一配置为 mission_config；相机标定已包含其中。驱动单独启动。 -->
+  <!-- mission_config 仅保留现场调参；标定和比赛地图由共享默认值补全。驱动单独启动。 -->
   <arg name="enable_flight" default="false"/>
   <!-- 独立仿真入口可使用仿真时钟；实机默认仍为 false。 -->
   <arg name="use_sim_time" default="false"/>

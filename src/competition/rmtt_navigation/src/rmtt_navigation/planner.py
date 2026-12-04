@@ -95,11 +95,11 @@ class Planner:
         module.show_animation = False
         return module
 
-    def inside(self, point):
+    def inside(self, point, extra_margin=0.0):
         """检查无人机包络膨胀后是否仍位于地图边界内。"""
         x_position, y_position = point
         x_min, x_max, y_min, y_max = self.bounds
-        margin = self.safety_margin
+        margin = self.safety_margin + extra_margin
         return (
             np.all(np.isfinite(point))
             and x_min + margin <= x_position <= x_max - margin
@@ -109,6 +109,12 @@ class Planner:
     def clear(self, start, end):
         """连续检查整条线段，不只检查离散路径点。"""
         if not self.inside(start) or not self.inside(end):
+            return False
+        return self.obstacle_clear(start, end)
+
+    def obstacle_clear(self, start, end):
+        """检查真实障碍；定位毯外的进入段不受毯边界限制。"""
+        if not np.all(np.isfinite([start, end])):
             return False
         for obstacle in self.obstacles:
             center = [obstacle['x'], obstacle['y']]
@@ -120,6 +126,30 @@ class Planner:
                     wall['radius'] + self.safety_margin):
                 return False
         return True
+
+    def entry_point(self, start):
+        """从毯外选择最近的、可直线进入且避开障碍的毯内点。"""
+        start = np.asarray(start, dtype=float)
+        if not self.obstacle_clear(start, start):
+            raise ValueError('Entry pose lies in an inflated obstacle: ' + str(start))
+        if self.inside(start):
+            return tuple(start)
+        x_min, x_max, y_min, y_max = self.bounds
+        inset = self.safety_margin + 2.0 * self.resolution
+        left, right = x_min + inset, x_max - inset
+        bottom, top = y_min + inset, y_max - inset
+        if left >= right or bottom >= top:
+            raise ValueError('No interior entry area in map')
+        candidates = [(float(np.clip(start[0], left, right)),
+                       float(np.clip(start[1], bottom, top)))]
+        for x in np.linspace(left, right, int(math.ceil((right - left) / self.resolution)) + 1):
+            candidates.extend([(x, bottom), (x, top)])
+        for y in np.linspace(bottom, top, int(math.ceil((top - bottom) / self.resolution)) + 1):
+            candidates.extend([(left, y), (right, y)])
+        for point in sorted(candidates, key=lambda p: math.dist(start, p)):
+            if self.obstacle_clear(start, point):
+                return tuple(point)
+        raise ValueError('No obstacle-free carpet entry from ' + str(start))
 
     def _append_filled_circle(self, x_points, y_points, center, radius):
         """把有尺寸的障碍物离散成点云，交给仅接受点障碍的 A*。"""

@@ -1,221 +1,57 @@
-# 实机唯一参数文件：起飞 → 图像穿环 → 定位毯导航。
-# 所有长度为米、时间为秒、角度为弧度；cmd_vel 指令值不等于物理速度。
-# 改完后在地面重启 PROGRAM。旧仿真配置仍保留，但实机入口不再读取它们。
-# 不常改的滤波/采样/算法细节使用代码默认值；需要调节时可在本文件补充同名项。
-
-system:
-  # 确认真实场地与本文件一致后设 true；false 时拒绝起飞。
-  site_configured: true
-frames:
-  # 定位毯 /pose 的 frame_id；任务和导航从这里共用一个名称。
-  map_frame: map
+# 实机策略与现场调参；落地后重启 PROGRAM 生效。
+# 高度与长度单位为米，角度单位为弧度；速度指令值不等于米/秒。
 
 flight:
-  # 唯一的目标/环心高度，米；不用再到其他文件改 center_height_m。
-  fixed_height_m: 1.7
-  # 包括桨叶/保护罩的机体水平半径，米，参与障碍物膨胀和穿环净空检查。
-  vehicle_radius_m: 0.10
-  # 机体高度的一半，米，用于穿环净空检查。
-  vehicle_half_height_m: 0.06
-  # 机体之外额外保留的安全间距，米。
-  safety_clearance_m: 0.08
-  # 发出起飞请求后让驱动自行起飞的等待时间，秒；期间不抢发速度指令。
-  takeoff_wait_s: 3.0
+  search_height_m: 1.7       # 搜索、识别及水平对准高度
+  fixed_height_m: 1.4        # 对准后原地降到此高度，再以零升降指令直穿；导航目标共用此高度
+  driver_forward_sign: 1    # 前后方向修正：-1 反向，1 标准方向（与示例前进一致）
+  takeoff_wait_s: 3.0        # 起飞后等待驱动完成起飞，再接管速度
 
 takeoff:
-  # 定高阶段允许的高度误差，米；只需进入目标高度 ± 此范围。
-  height_tolerance_m: 0.12
-  # 高度稳定多久后开始水平反馈，秒；感知与跟踪在升高时已运行。
-  stable_time_s: 0.30
-  # 定高阶段独立超时，秒；到时仍未达高会明确报告当前高度并请求降落。
-  height_timeout_s: 30.0
-  # 定高阶段上下指令上限；原来 0.12，现改为 0.20 以加快爬升。不是 m/s。
-  vertical_command_limit: 0.20
+  height_tolerance_m: 0.15   # 搜索高度容差：目标 1.7 米，允许 1.55～1.85 米
+  stable_time_s: 0.5         # 连续观察高度基本稳定的时间
+  stable_height_span_m: 0.05 # 观察期间 ToF 的最大变化范围
+  vertical_command_limit: 0.20  # 升高固定指令，同时作为升高指令上限
 
-# 第一阶段：false 为图像圆度反馈横移找正；true 为固定航向辅助加图像横移反馈。
 gate:
-  use_yaw: true
-  # 固定方案的穿越方向，相对本次 start 时的机头方向，弧度，左转为正。
-  fixed_yaw_rad: 0.0
-  # 圆环内孔半径（内径/2），米；仅用于机体净空检查，不估计深度。
-  inner_radius_m: 0.4
-  # 圆环外半径（外径/2），米；保留几何配置，不要求外框完整可见。
-  outer_radius_m: 0.5
+  use_yaw: false            # false：旋转搜索后横移对中；true：固定预设航向并横移对中
+  fixed_yaw_rad: 0.0        # use_yaw=true 时相对起始机头的预设航向
+
+detection:
+  enable_tracking: false    # 按原示例每帧独立选最大圆；true 可启用帧间关联
+  hough_threshold: 50.0     # 霍夫累加阈值，降低更灵敏，提高更严格
+  min_radius_px: 60         # 在宽 360 像素的检测图中，最小圆半径
+  max_radius_px: 120        # 同一检测图中的最大圆半径；用来排除尺寸不符的目标
+
 visual_servo:
-  # 圆度 = 短轴/长轴；仅 use_yaw=false 时作为对正条件，越接近 1 越正。
-  roundness_threshold: 0.92
-  # 圆心允许偏离机头的水平角，弧度；0.015 约 0.86 度。
-  bearing_tolerance_rad: 0.015
-  # 穿环只判断水平圆心和航向/圆度，不检查图像上下偏差。
-  # ToF 只承担独立定高与数据有效性保护，不再作为对正后的额外穿越门槛。
-  # 固定 yaw 航向允许误差，弧度；0.03 约 1.7 度。
-  yaw_tolerance_rad: 0.03
-  # 图像水平角误差转为横移指令的比例系数；比原来略快。
-  lateral_gain: 0.8
-  # 圆心水平角变化率的阻尼系数，提前减小横移以降低过冲；0 关闭阻尼。
-  lateral_damping: 0.18
-  # 允许受控接近的水平角范围，弧度；接近边界时前进降为零，不作为距离门槛。
-  approach_bearing_rad: 0.06
-  # 受控前进允许的航向误差范围，弧度；误差增大时降低前进指令。
-  approach_yaw_rad: 0.10
-  # 横移指令上限，不是米/秒；仍受 navigation 的水平总限幅约束。
-  max_lateral_command: 0.10
-  # 航向误差转为旋转指令的比例系数；旋转指令上限保持原值。
-  yaw_gain: 1.0
-  # 航向积分增益，帮助消除持续的小角度残差；内部限幅防止积分累积，0 关闭。
-  yaw_integral_gain: 0.15
-  # 至少看到多少张不同时间的有效图像，才开始图像反馈调整。
-  target_lock_frames: 2
-  # 允许无视觉直穿兜底前需要的对正新帧数；粗对准后可先低速闭环接近。
-  aligned_frames: 3
-  # 居中停止横移后，用此后采集的新图像确认这么久才允许无视觉兜底，秒。
-  # 不累计停车前图像或重复帧；视觉可用时前进过程仍持续纠偏。
-  alignment_settle_s: 0.35
-  # 单张图像允许的最大年龄，秒；包含传输与处理时间，过期不用于控制。
-  image_timeout_s: 0.8
-  # 短暂漏检允许保留确认/对正进度的时间，秒；漏检时不平移，等新图像。
-  detection_grace_s: 1.2
-  # 仅 use_yaw=false 时使用：从上往下看，cw 为顺时针右转，ccw 为逆时针左转。
-  # 只控制尚未锁定圆环时的搜索方向；锁定后的纠偏方向由图像误差决定。
-  search_yaw_direction: ccw
-  # 搜索旋转指令的正数幅值；方向由上一项决定。更大更快，但可能错过目标。
-  # use_yaw=true 时搜索及短暂丢环均保持预设航向，不持续旋转。
-  # 不超过下面 navigation.controller.command_limit.angular_z；找正的内部限速与它独立。
-  search_yaw_command: 0.3
-  # 曾锁定圆环后允许等待丢环的时间，秒；等待中停止水平运动，超时降落。
-  target_loss_timeout_s: 3.0
-  # 起飞、定高、搜索、找正和穿越的合计时限，秒；已放宽为 4 分钟。
-  stage_timeout_s: 240.0
+  search_yaw_direction: ccw # 搜索方向：俯视 ccw 左转、cw 右转；用于 use_yaw=false
+  search_yaw_command: 0.30  # 搜索旋转指令
+  bearing_tolerance_rad: 0.03  # 水平对准容差，约 1.7°；不要求圆心上下居中
+  alignment_settle_s: 0.35  # 水平对准持续时间，满足后开始原地降高
+  lateral_gain: 0.8         # 横移响应；太慢增大，左右振荡减小
+  max_lateral_command: 0.10 # 横移指令上限
+  yaw_gain: 1.0             # 固定航向对准、降高和穿越时的航向纠偏响应
+  yaw_tolerance_rad: 0.03   # use_yaw=true 时的航向对准容差
 
 crossing:
-  # 闭环穿越的最大前进指令，不是米/秒；实际指令随水平和航向误差减小。
-  forward_command: 0.14
-  # 累计发送正向前进指令的时间上限，秒；沿用原 12 秒试调值，不代表实际距离。
-  # 进入穿越后首条有效新定位即可接管，不必跑满；找回目标或进入穿越状态不重置计时。
-  duration_s: 12.0
-  # 已对正确认后允许的累计无视觉前进上限，秒；试调值，不代表已穿过圆环。
-  # 找回图像不会清空该预算；耗尽后停止前进并等待定位。
-  max_blind_duration_s: 3.0
-  # 从首次前进开始计算的总时长硬上限，秒，包含中途暂停。
-  max_duration_s: 15.0
+  descent_command: 0.12    # 原地下降固定指令的正数幅值，实际发送 -0.12；受 linear_z 限幅
+  height_tolerance_m: 0.08  # 降至目标高度加此容差以下即结束下降，不再反向升高
+  forward_command: 0.2     # 降高完成后持续前进；穿越途中不再使用圆环反馈
 
 carpet_navigation:
-  # 比赛路线起点 [x,y]，米，先到这里再去终点。
-  start_xy_m: [-1.25, -1.25]
-  # 比赛路线终点 [x,y]，米。
-  goal_xy_m: [1.25, 1.25]
-  # 保护停止前进后继续等待有效新 /pose 的时限，秒；定位必须采集于进入穿越之后。
-  localization_timeout_s: 20.0
-  # 第二阶段总时限，秒，包括等待定位与两段导航。
-  stage_timeout_s: 240.0
-  # true 到终点后原地降落；false 到点悬停，可调用 land_now。
-  land_at_finish: false
+  land_at_finish: false    # false 到终点悬停；true 到终点降落
 
-map:
-  # 定位毯地图边界，米；规划时还会扣除机体半径与安全间距。
-  bounds:
-    # 地图 x 的最小值。
-    x_min_m: -1.5
-    # 地图 x 的最大值。
-    x_max_m: 1.5
-    # 地图 y 的最小值。
-    y_min_m: -1.5
-    # 地图 y 的最大值。
-    y_max_m: 1.5
-  # A* 栅格边长，米；此场地使用 2.5 cm，较粗栅格可能封死窄通道。
-  grid_resolution_m: 0.025
-  # 真实雷达区/障碍物。填写实际半径，程序自动再加机体半径和安全间距。
-  obstacles:
-    # 雷达区/障碍物名称。
-    - name: radar_1
-      # 圆心 x，米。
-      x_m: -0.3
-      # 圆心 y，米。
-      y_m: -0.45
-      # 区域自身半径，米。
-      radius_m: 0.5
-    # 雷达区/障碍物名称。
-    - name: radar_2
-      # 圆心 x，米。
-      x_m: 0.35
-      # 圆心 y，米。
-      y_m: 0.55
-      # 区域自身半径，米。
-      radius_m: 0.5
-
-# 第二阶段的路径跟踪；坐标系自动使用上面的 frames.map_frame。
 navigation:
   controller:
-    # 路径跟踪前视距离，米；中间点直接通过，前视线段仍经过原地图碰撞检查。
-    lookahead_m: 0.15
-    # 仅计分起点/终点使用的到达条件，中间航点不停车等待。
-    arrival_tolerance:
-      # 水平到达容差，米；后续根据现场定位精度调整。
-      horizontal_position_m: 0.10
-      # 高度到达容差，米。
-      vertical_position_m: 0.12
-      # 航向到达容差，弧度；固定航向持续保持。
-      yaw_rad: 0.10
-      # 由不同时间戳的新定位确认到达的持续时间，秒。
-      settle_time_s: 0.20
-    # 误差乘比例系数得到指令；越大响应越快，也更容易振荡。
+    lookahead_m: 0.15       # 导航前视距离；小则贴近路径，大则更平顺
     proportional_gain:
-      # 水平位置误差（米）到水平指令的比例系数。
-      horizontal: 0.7
-      # 高度误差（米）到上下指令的比例系数；第一阶段另用定高控制。
-      vertical: 0.6
-      # 航向误差（弧度）到偏航指令的比例系数。
-      yaw: 1.0
+      horizontal: 0.7      # 定位导航水平响应；振荡减小，跟踪迟缓增大
     command_limit:
-      # 水平指令向量的长度上限，视觉横移、前进和定时穿越也受此限制。
-      linear_xy: 0.15
-      # 第二阶段及第一阶段正常定高的上下指令上限；爬升阶段使用 takeoff 中的上限。
-      linear_z: 0.12
-      # 偏航指令绝对值上限。
-      angular_z: 0.35
-
-# 相机参数也在本文件：已复制用户提供的 tt_ws 实机标定，不再默认读取外部相机 YAML。
-camera:
-  calibration:
-    # 原始图像宽度，像素，必须与实际图像一致。
-    image_width: 960
-    # 原始图像高度，像素，必须与实际图像一致。
-    image_height: 720
-    # 相机畸变模型；当前只支持 plumb_bob。
-    distortion_model: plumb_bob
-    # 标定内参 K，按行展开：[fx,0,cx, 0,fy,cy, 0,0,1]，不要凭感觉调整。
-    camera_matrix:
-      data: [929.562627, 0.0, 487.474037, 0.0, 928.604856, 363.165223, 0.0, 0.0, 1.0]
-    # 标定畸变系数 [k1,k2,p1,p2,k3]，不要凭感觉调整。
-    distortion_coefficients:
-      data: [-0.016272, 0.093492, 9.3e-05, 0.002999, 0.0]
-  extrinsics:
-    # 额外固定下倾角，度，向下为正；当前尚未测量，0 仅保留原外参，不表示已标定。
-    # 测得后填写；若下方旋转矩阵已包含安装下倾，此项保持 0，避免重复补偿。
-    mount_pitch_down_deg: 0.0
-    # 相机光心相对机体原点的位置 [前,左,上]，米。
-    translation_m: [0.0, 0.0, 0.0]
-    # 光学系“右下前”到机体系“前左上”的旋转矩阵，行列式应为 +1。
-    rotation_matrix:
-      - [0.0, 0.0, 1.0]
-      - [-1.0, 0.0, 0.0]
-      - [0.0, -1.0, 0.0]
-
-# 只处理灰度亮度与边缘，不使用颜色或 HSV。
-detection:
-  # 是否启用帧间跟踪；true 保留目标身份、预测搜索位置并在局部边缘更新椭圆。
-  # false 每帧独立全图检测，不保留目标记忆；新帧对齐确认和图像时效检查仍有效。
-  # 修改后在地面重启 PROGRAM 生效，默认 true 保持现有行为。
-  enable_tracking: true
-  # 检测图像最大宽度，像素；640 比 480 更容易保留细环边缘，但计算量稍大。
-  coarse_image_width_px: 640
-  # 缩小图中椭圆短轴最小长度，像素；拟合前也按轮廓空间跨度过滤小碎片。
-  # 太大会漏掉远处的小圆环；此值不限制圆环必须接近正圆。
-  min_minor_axis_px: 32
-  # Canny 边缘低阈值；降低可保留较弱边缘，也可能增加背景干扰。
-  canny_low: 20
-  # Canny 边缘高阈值，必须大于低阈值；降低后更容易接受低对比度边缘。
-  canny_high: 60
-  # 普通圆/椭圆的归一化拟合误差上限，0.06 表示平均径向偏差约 6%。
-  # 只做圆形轮廓拟合，不要求内外环配对、边框厚度或亮度关系。
-  max_normalized_fit_error: 0.06
+      linear_xy: 0.15      # 穿环和导航共用的水平指令总上限
+      linear_z: 0.12       # 定高、降高、穿越及导航的上下指令上限
+      angular_z: 0.35      # 搜索、航向纠偏和导航的偏航指令上限
+    arrival_tolerance:
+      horizontal_position_m: 0.10  # 到比赛起点/终点的水平容差
+      vertical_position_m: 0.12    # 导航到点的高度容差
+      yaw_rad: 0.10                # 导航到点的航向容差
+      settle_time_s: 0.20          # 导航到点的持续确认时间

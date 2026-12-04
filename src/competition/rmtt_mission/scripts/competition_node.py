@@ -47,6 +47,7 @@ class CompetitionMission:
         self.pose = self.range = self.imu = self.observation = None
         self.image_stamp = rospy.Time(0)
         self.last_image_processed = 0.0
+        self.ring_detection_after = None
         self.pending_image = None
         self.target_lock_count = 0
         self.target_lock_stamp = None
@@ -56,7 +57,7 @@ class CompetitionMission:
         self.motion_stamp = None
         self.was_forward = self.was_blind = self.blind_allowed = False
         self.pose_acquire_since = None
-        self.image_reason = 'Waiting for a camera image and IMU attitude'
+        self.image_reason = 'Waiting for a camera image'
         self.state, self.phase, self.reason = 'IDLE', '', ''
         self.flight_owned = False
         self.route, self.nav_active = 0, False
@@ -92,14 +93,21 @@ class CompetitionMission:
 
     def on_pose(self, msg):
         try:
-            pose_values(msg)
+            position, yaw = pose_values(msg)
+            now = rospy.Time.now()
+            accepted = False
             if (msg.header.frame_id == self.cfg['frames']['map_frame']
-                    and fresh(msg.header.stamp, rospy.Time.now(), self.validation['pose_timeout_s'])):
+                    and fresh(msg.header.stamp, now, self.validation['pose_timeout_s'])):
                 with self.sensor_lock:
                     if self.pose is None or msg.header.stamp > self.pose.header.stamp:
                         self.pose = msg
-        except ValueError:
-            pass
+                        accepted = True
+            rospy.loginfo_throttle(.5,
+                'Pose input: frame=%s stamp=%.3f age=%.3f s xyz=(%.3f, %.3f, %.3f) yaw=%+.3f rad accepted=%s',
+                msg.header.frame_id, msg.header.stamp.to_sec(), (now - msg.header.stamp).to_sec(),
+                position[0], position[1], position[2], yaw, accepted)
+        except ValueError as exc:
+            rospy.logwarn_throttle(1.0, 'Invalid pose input: %s', exc)
 
     def on_range(self, msg):
         if (math.isfinite(msg.range) and math.isfinite(msg.min_range) and math.isfinite(msg.max_range)
@@ -139,6 +147,9 @@ class CompetitionMission:
             return
         try:
             stamp = msg.header.stamp.to_sec()
+            cutoff = getattr(self, 'ring_detection_after', None)
+            if cutoff is not None and stamp <= cutoff:
+                return
             if stamp <= self.last_image_processed:
                 return
             if not fresh(msg.header.stamp, rospy.Time.now(), self.visual['image_timeout_s']):
@@ -151,27 +162,17 @@ class CompetitionMission:
             reason = ''
             image_valid = False
             try:
-                with self.sensor_lock:
-                    history = list(self.imu_history)
-                if not history:
-                    raise ValueError('No valid IMU orientation for image leveling')
-                imu = min(history, key=lambda m: abs(m.header.stamp.to_sec() - stamp))
-                if abs(imu.header.stamp.to_sec() - stamp) > self.visual['image_imu_slop_s']:
-                    raise ValueError('Image and IMU timestamps differ too much')
-                roll, pitch, yaw = self.attitude(imu)
-                if max(abs(roll), abs(pitch)) > self.visual['max_tilt_rad']:
-                    raise ValueError('Vehicle tilt exceeds the visual alignment limit')
-                q = imu.orientation
-                world_from_body = quaternion_matrix([q.x, q.y, q.z, q.w])[:3, :3]
-                c, s = math.cos(yaw), math.sin(yaw)
-                level_from_body = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) @ world_from_body
-                observation, debug = self.detector.detect(
-                    self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8'), stamp, level_from_body)
-                if observation is not None:
-                    observation['capture_yaw'] = yaw
+                bgr = self.bridge.imgmsg_to_cv2(msg, desired_encoding='bgr8')
+                if self.state == 'RING' and self.phase in ('takeoff_wait', 'height'):
+                    # Keep the camera visible while rising, without acquiring a
+                    # ground/background circle or updating the tracker.
+                    debug = bgr
+                    reason = 'Circle detection paused until search height is stable'
+                else:
+                    observation, debug = self.detector.detect(bgr, stamp)
+                    if observation is None:
+                        reason = self.detector.reason or 'No currently supported target outline'
                 image_valid = True
-                if observation is None:
-                    reason = self.detector.reason or 'No currently supported target outline'
                 if self.debug_pub.get_num_connections():
                     output = self.bridge.cv2_to_imgmsg(debug, encoding='bgr8')
                     output.header = msg.header
@@ -246,35 +247,14 @@ class CompetitionMission:
             raise ValueError('Flight output disabled; start service cannot fly in preview mode')
         if self.state != 'IDLE' or self.flight_owned:
             raise ValueError('Mission already started; restart the program on the ground to reset')
-        if self.cfg['system']['site_configured'] is not True:
-            raise ValueError('Complete site measurements and set system/site_configured=true')
-        if not self.fresh_range(now) or self.range.range > self.flight['landed_tof_threshold_m']:
-            raise ValueError('A fresh ground-level bottom ToF reading is required')
-        if not self.fresh_imu(now):
-            raise ValueError('A fresh valid IMU orientation is required; /pose is not required')
+        if not self.fresh_range(now):
+            raise ValueError('Waiting for bottom ToF for fixed-height flight')
         if not fresh(self.image_stamp, now, self.visual['image_timeout_s']):
-            raise ValueError('No fresh processed camera image; check calibration, IMU timestamps and resolution')
-        if self.nav is None or not fresh(self.nav.header.stamp, now, self.validation['navigation_timeout_s']):
-            raise ValueError('No fresh navigation heartbeat')
+            raise ValueError('Waiting for a current camera image')
         if min(pub.get_num_connections() for pub in (self.velocity_pub, self.takeoff_pub, self.land_pub)) == 0:
             raise ValueError('Driver must subscribe to cmd_vel, takeoff and land')
-        duration, command = (self.crossing[k] for k in ('duration_s', 'forward_command'))
-        if not all(math.isfinite(v) and v > 0 for v in (duration, command)):
-            raise ValueError('Crossing command and duration must be positive')
-        if duration > self.crossing['max_duration_s']:
-            raise ValueError('Crossing duration exceeds its configured maximum')
-        navigation = self.cfg['navigation']
-        if navigation['frames']['map_frame'] != self.cfg['frames']['map_frame']:
-            raise ValueError('Mission and navigation map frames differ')
-        self.limits = navigation['controller']['command_limit']
-        if max(command, self.visual['max_lateral_command']) > self.limits['linear_xy']:
-            raise ValueError('Visual/crossing commands exceed navigation command limits')
-        if self.visual['max_yaw_command'] > self.limits['angular_z']:
-            raise ValueError('Visual yaw command exceeds navigation limit')
-        if navigation['safety']['max_path_deviation_m'] >= self.flight['safety_clearance_m']:
-            raise ValueError('Safety clearance must exceed maximum navigation path deviation')
-        self.planner = self.make_planner(navigation)
-        self.planner.plan(self.carpet['start_xy_m'], self.carpet['goal_xy_m'])
+        self.limits = self.cfg['navigation']['controller']['command_limit']
+        self.planner = self.make_planner(self.cfg['navigation'])
 
     def start(self, _):
         with self.lock:
@@ -282,7 +262,7 @@ class CompetitionMission:
                 now = rospy.Time.now()
                 with self.sensor_lock:
                     self.validate_start(now)
-                    self.initial_yaw = self.attitude(self.imu)[2]
+                    self.initial_yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else 0.0
                 self.servo.reset()
                 self.cancel_navigation()
                 self.flight_owned = True
@@ -296,7 +276,8 @@ class CompetitionMission:
                 self.stable_poses, self.last_pose_stamp, self.previous_pose = 0, None, None
                 self.last_seen = None
                 self.height_since = None
-                self.height_samples = deque(maxlen=3)
+                self.aligned_since = None
+                self.height_samples = deque()
                 self.last_height_stamp = None
                 self.stage_since = now
                 self.transition('RING', 'takeoff_wait', now)
@@ -329,11 +310,27 @@ class CompetitionMission:
             self.land(rospy.Time.now())
             return TriggerResponse(True, 'Landing requested at the current position')
 
+    def target_height(self):
+        if self.state == 'RING' and self.phase not in ('descend', 'traverse'):
+            return self.flight.get('search_height_m', self.flight['fixed_height_m'])
+        return self.flight['fixed_height_m']
+
     def height_command(self):
-        climbing = self.state == 'RING' and self.phase == 'height'
-        gain = self.takeoff['height_gain'] if climbing else self.visual['height_gain']
-        limit = self.takeoff['vertical_command_limit'] if climbing else self.limits['linear_z']
-        return clip(gain * (self.flight['fixed_height_m'] - self.range.range), limit)
+        """Example-style fixed vertical commands, followed by zero vertical RC."""
+        if self.state != 'RING':
+            return 0.0
+        if self.phase == 'height':
+            error = self.target_height() - self.range.range
+            if error > self.takeoff['height_tolerance_m']:
+                return self.takeoff['vertical_command_limit']
+            if error < -self.takeoff['height_tolerance_m']:
+                return -self.crossing['descent_command']
+            return 0.0
+        if self.phase == 'descend':
+            if self.range.range > self.flight['fixed_height_m'] + self.crossing['height_tolerance_m']:
+                return -self.crossing['descent_command']
+        # Searching, alignment, committed crossing and pose-wait do not chase height.
+        return 0.0
 
     def search_yaw_command(self, yaw):
         if self.servo.use_yaw:
@@ -345,7 +342,7 @@ class CompetitionMission:
 
     def ring_loss_reason(self, now):
         if not fresh(self.image_stamp, now, self.visual['image_timeout_s']):
-            return 'Processed image unavailable/stale: ' + (self.image_reason or 'check camera/IMU timestamps and processing latency')
+            return 'Processed image unavailable/stale: ' + (self.image_reason or 'check camera timestamps and processing latency')
         if self.observation is not None:
             return 'Ring feature is stale: age=%.2f s' % (now.to_sec() - self.observation['stamp'])
         return self.image_reason or 'No accepted grayscale ring in the latest image'
@@ -376,11 +373,6 @@ class CompetitionMission:
             observation['bearing'] = wrap(observation['bearing'] + observation['capture_yaw'] - yaw)
         return observation
 
-    def finish_forward(self, now):
-        # A protective stop is not a successful localization handoff.
-        self.transition('CARPET', 'acquire_pose', now)
-        self.stage_since = now
-
     def update_carpet_pose(self, now):
         earliest = self.pose_acquire_since
         if (earliest is None or not self.fresh_pose(now)
@@ -405,7 +397,14 @@ class CompetitionMission:
                 return False
             p, _ = pose_values(self.pose)
             if not self.planner.clear(p[:2], p[:2]):
-                raise ValueError('Carpet entry position conflicts with map bounds or radar exclusion zones')
+                self.entry_xy = self.planner.entry_point(p[:2])
+                self.cancel_navigation()
+                self.stage_since = now
+                self.transition('CARPET', 'enter_map', now)
+                rospy.loginfo('Carpet entry: pose=(%.3f, %.3f), entry=(%.3f, %.3f)',
+                              p[0], p[1], self.entry_xy[0], self.entry_xy[1])
+                return True
+            rospy.loginfo('Carpet handoff: pose=(%.3f, %.3f); routing to start', p[0], p[1])
             self.send_route(self.carpet['start_xy_m'], now)
             if self.state == 'RING':
                 self.stage_since = now
@@ -413,172 +412,120 @@ class CompetitionMission:
             return True
 
     def _ring_step(self, now):
+        """Manual workflow: reach height, center horizontally, then fly through."""
         result = Twist()
         self.using_blind = False
         elapsed = (now - self.phase_since).to_sec()
-        if (now - self.stage_since).to_sec() > self.visual['stage_timeout_s']:
-            raise ValueError('Ring crossing stage timed out')
         if self.phase == 'takeoff_wait':
-            # Let the driver perform its takeoff without competing velocity commands.
             if elapsed >= self.flight['takeoff_wait_s']:
                 self.transition('RING', 'height', now)
             return None
         if not self.fresh_range(now):
-            age = (float('inf') if self.range is None else (now - self.range.header.stamp).to_sec())
-            raise ValueError('Bottom ToF expired during fixed-height visual flight: age=%.3fs limit=%.3fs'
-                             % (age, self.validation['tof_timeout_s']))
-        if not self.fresh_imu(now):
-            raise ValueError('IMU orientation expired during visual flight')
-        roll, pitch, yaw = self.attitude(self.imu)
-        if max(abs(roll), abs(pitch)) > self.visual['max_tilt_rad']:
-            self.servo.interrupt()
-            if self.phase == 'traverse':
-                raise ValueError('Excessive vehicle tilt during committed crossing')
+            self.reason = 'Waiting for bottom ToF; holding position'
             return result
-        result.linear.z = self.height_command()
-        if self.phase == 'traverse' and self.start_carpet_navigation(now):
-            return result
-        forward_since = getattr(self, 'forward_since', None)
-        if forward_since is not None:
-            if (self.forward_time >= self.crossing['duration_s'] or
-                    (now - forward_since).to_sec() >= self.crossing['max_duration_s']):
-                self.finish_forward(now)
-                self.reason = 'Forward time budget exhausted; motion stopped awaiting post-traverse pose'
-                return result
+        # Use ToF to reach the search/crossing height. Once lowering is finished,
+        # send zero vertical RC during the timed pass; do not climb back on ToF error.
+        if self.phase != 'traverse':
+            result.linear.z = self.height_command()
+        yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else self.initial_yaw
         if self.phase == 'height':
-            if elapsed > self.takeoff['height_timeout_s']:
-                raise ValueError('Height acquisition timed out: target=%.2f m, ToF=%.2f m, tolerance=%.2f m' % (
-                    self.flight['fixed_height_m'], self.range.range, self.takeoff['height_tolerance_m']))
-            if self.last_height_stamp != self.range.header.stamp:
-                self.height_samples.append(self.range.range)
-                self.last_height_stamp = self.range.header.stamp
-            height = float(np.median(self.height_samples))
-            error = self.flight['fixed_height_m'] - height
-            rospy.loginfo_throttle(1.0, 'Height: target=%.2f m, ToF=%.2f m, filtered=%.2f m, error=%+.2f m, command=%+.3f',
-                                   self.flight['fixed_height_m'], self.range.range, height, error, result.linear.z)
-            if (len(self.height_samples) >= 2 and abs(error) <= self.takeoff['height_tolerance_m']
-                    and abs(self.range.range - self.flight['fixed_height_m']) <= self.takeoff['height_tolerance_m']):
-                self.height_since = self.height_since or now
-                if (now - self.height_since).to_sec() >= self.takeoff['stable_time_s']:
+            error = self.target_height() - self.range.range
+            stamp = self.range.header.stamp
+            if abs(error) > self.takeoff['height_tolerance_m']:
+                self.height_samples.clear()
+            elif self.last_height_stamp is None or stamp > self.last_height_stamp:
+                self.height_samples.append((stamp.to_sec(), self.range.range))
+                cutoff = stamp.to_sec() - self.takeoff['stable_time_s']
+                while len(self.height_samples) > 1 and self.height_samples[1][0] <= cutoff:
+                    self.height_samples.popleft()
+            self.last_height_stamp = stamp
+            samples = self.height_samples
+            span = max((p[1] for p in samples), default=0) - min((p[1] for p in samples), default=0)
+            duration = samples[-1][0] - samples[0][0] if samples else 0.0
+            ready = (abs(error) <= self.takeoff['height_tolerance_m']
+                     and duration >= self.takeoff['stable_time_s']
+                     and span <= self.takeoff['stable_height_span_m'])
+            self.reason = 'Height: target=%.2f m ToF=%.2f m error=%+.2f m span=%.2f m stable=%.2f s cmd=%+.3f' % (
+                self.target_height(), self.range.range, error, span, duration, result.linear.z)
+            rospy.loginfo_throttle(1.0, self.reason)
+            if ready:
+                # Serialize with image processing so an old detection cannot be
+                # published after clearing the target at the height/search boundary.
+                with self.image_lock:
+                    self.detector.reset()
+                    with self.sensor_lock:
+                        self.observation = None
+                        self.pending_image = None
+                        self.ring_detection_after = now.to_sec()
                     self.transition('RING', 'search', now)
-                    rospy.loginfo('Height acquired; starting image search immediately')
-                    if fresh(self.image_stamp, now, self.visual['image_timeout_s']):
-                        result.angular.z = self.search_yaw_command(yaw)
-            else:
-                self.height_since = None
+            return result
+        if self.phase == 'descend':
+            result.linear.z = min(0.0, result.linear.z)
+            # Horizontal alignment is complete. Ignore all circle measurements
+            # from here onward: lower in place, then keep the committed heading.
+            if self.fresh_imu(now):
+                result.angular.z = clip(self.visual['yaw_gain'] * wrap(self.commit_yaw - yaw),
+                                        self.limits['angular_z'])
+            self.reason = 'Lowering in place: target=%.2f m ToF=%.2f m' % (
+                self.flight['fixed_height_m'], self.range.range)
+            if self.range.range <= self.flight['fixed_height_m'] + self.crossing['height_tolerance_m']:
+                with self.sensor_lock:
+                    self.pose = None
+                    self.pose_acquire_since = rospy.Time.now()
+                    self.stable_poses, self.previous_pose, self.last_pose_stamp = 0, None, None
+                    self.transition('RING', 'traverse', now)
+                result.linear.z = 0.0
+                result.linear.x = self.crossing['forward_command']
             return result
         if self.phase == 'traverse':
-            observation = self.control_observation(now, yaw)
-            result.angular.z = self.servo.heading_command(now.to_sec(), wrap(self.commit_yaw - yaw))
-            if observation is not None:
-                track_id = observation.get('track_id')
-                if track_id is not None and track_id != getattr(self, 'target_track_id', None):
-                    # A newly acquired target cannot inherit a crossing permit.
-                    self.blind_allowed = False
-                    self.finish_forward(now)
-                    self.reason = 'Target identity changed during crossing; waiting for carpet pose'
-                    return result
-                _, lateral, _, ready = self.servo.step(now.to_sec(), observation, wrap(yaw - self.initial_yaw))
-                scale = (self.servo.forward_scale(observation, wrap(yaw - self.initial_yaw))
-                         if self.servo.last_observation is not None else 0.0)
-                result.linear.x, result.linear.y = self.crossing['forward_command'] * scale, lateral
-                self.blind_allowed = ready
-                self.last_seen = rospy.Time.from_sec(observation['stamp'])
-            elif getattr(self, 'blind_allowed', False) and self.blind_time < self.crossing['max_blind_duration_s']:
-                heading_scale = max(0.0, 1.0 - abs(wrap(self.commit_yaw - yaw)) / self.visual['approach_yaw_rad'])
-                result.linear.x = self.crossing['forward_command'] * heading_scale
-                self.using_blind = True
-            else:
-                self.servo.pause()
-                gap = float('inf') if self.last_seen is None else (now - self.last_seen).to_sec()
-                if self.blind_time >= self.crossing['max_blind_duration_s'] or gap > self.visual['target_loss_timeout_s']:
-                    self.finish_forward(now)
-                    self.reason = 'Visual crossing feedback unavailable; forward motion stopped'
-                else:
-                    self.reason = 'Crossing correction interrupted; holding for the same target'
+            if self.start_carpet_navigation(now):
+                return result
+            # The ring naturally leaves the field of view while passing through it.
+            # Do not require another circle, track ID, roundness vote or blind budget.
+            result.linear.x = self.crossing['forward_command']
+            self.using_blind = True
+            self.reason = 'Flying forward until a new carpet pose arrives'
+            if self.fresh_imu(now):
+                result.angular.z = clip(self.visual['yaw_gain'] * wrap(self.commit_yaw - yaw),
+                                        self.limits['angular_z'])
             return result
         observation = self.control_observation(now, yaw)
         if observation is None:
-            # Missing detections stop translation immediately. Brief gaps retain
-            # evidence; never advance or commit using a missing/stale image.
-            gap = (float('inf') if self.target_lock_stamp is None
-                   else now.to_sec() - self.target_lock_stamp)
-            if gap > self.visual['detection_grace_s']:
-                self.servo.interrupt()
-                self.target_lock_count, self.target_lock_stamp = 0, None
-            else:
-                self.servo.pause()
-            loss_reason = self.ring_loss_reason(now)
-            if self.seen_ring:
-                self.phase = 'reacquire_ring'
-                self.reason = 'Ring temporarily lost: ' + loss_reason
-                rospy.logwarn_throttle(1.0, self.reason)
-                if (now - self.last_seen).to_sec() > self.visual['target_loss_timeout_s']:
-                    raise ValueError('Ring lost before crossing commitment: ' + loss_reason)
-            rospy.loginfo_throttle(1.0, 'Ring detection gap: %.2fs; confirmed=%d; %s',
-                                   gap, self.target_lock_count, loss_reason)
-            if not self.seen_ring:
-                self.phase = 'search'
-                self.reason = 'Looking for ring: ' + loss_reason
-            if self.servo.use_yaw:
+            self.aligned_since = None
+            self.phase = 'search'
+            self.reason = self.ring_loss_reason(now)
+            if self.servo.use_yaw and self.fresh_imu(now):
                 result.angular.z = self.search_yaw_command(yaw)
-            elif not self.seen_ring and fresh(self.image_stamp, now, self.visual['image_timeout_s']):
-                result.angular.z = self.search_yaw_command(yaw)
+            elif not self.servo.use_yaw:
+                direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
+                result.angular.z = direction * self.visual['search_yaw_command']
             return result
-        stamp = observation['stamp']
-        track_id = observation.get('track_id')
-        if track_id is not None and track_id != getattr(self, 'target_track_id', None):
-            self.target_track_id = track_id
-            self.target_lock_count, self.target_lock_stamp = 0, None
-            self.servo.interrupt()
-        if self.target_lock_stamp is None or stamp > self.target_lock_stamp:
-            if self.target_lock_stamp is not None and stamp - self.target_lock_stamp > self.visual['detection_grace_s']:
-                self.target_lock_count = 0
-                self.servo.interrupt()
-            self.target_lock_count += 1
-            self.target_lock_stamp = stamp
-        if self.target_lock_count < self.visual['target_lock_frames']:
-            self.phase = 'confirm_ring'
-            self.reason = 'Confirming ring: %d/%d unique image frames' % (
-                self.target_lock_count, self.visual['target_lock_frames'])
-            # Hold horizontal position while validating a candidate; a transient
-            # background ellipse must not immediately trigger lateral movement.
-            if self.servo.use_yaw:
-                result.angular.z = self.search_yaw_command(yaw)
-            return result
-        self.seen_ring = True
-        self.last_seen = rospy.Time.from_sec(stamp)
-        self.reason = ''
-        x, y, yaw_cmd, ready = self.servo.step(now.to_sec(), observation, wrap(yaw - self.initial_yaw))
-        self.phase = 'align_fixed_yaw' if self.servo.use_yaw else 'align_roundness'
-        heading_error = (wrap(self.servo.fixed_yaw - wrap(yaw - self.initial_yaw))
-                         if self.servo.use_yaw else observation['bearing'])
-        self.reason = ('Planar alignment: bearing=%+.1f deg, yaw_error=%+.1f deg, q=%.3f, aligned=%d/%d'
-                       % (math.degrees(observation['bearing']), math.degrees(heading_error),
-                          observation['roundness'], self.servo.aligned, self.visual['aligned_frames']))
-        rospy.loginfo_throttle(1.0, self.reason)
-        result.linear.x, result.linear.y, result.angular.z = x, y, yaw_cmd
-        if self.servo.use_yaw and self.servo.last_observation is not None:
-            # Approach under continuous feedback before the tighter blind-pass
-            # permit. A lost measurement here stops translation immediately.
-            result.linear.x = 0.5 * self.crossing['forward_command'] * self.servo.forward_scale(
-                observation, wrap(yaw - self.initial_yaw))
-        if ready:
-            self.reason = ''
-            self.commit_yaw = (wrap(self.initial_yaw + self.servo.fixed_yaw) if self.servo.use_yaw else yaw)
-            with self.sensor_lock:
-                # Discard pre-traverse cached poses, including a future-dated
-                # cache. Only subsequently received, newer captures may hand off.
-                self.pose = None
-                self.pose_acquire_since = rospy.Time.now()
-                self.stable_poses, self.previous_pose, self.last_pose_stamp = 0, None, None
-                self.transition('RING', 'traverse', now)
-            self.blind_allowed = True
-            # Keep the approach budget when escalating to the crossing command.
-            result.linear.x = self.crossing['forward_command'] * self.servo.forward_scale(
-                observation, wrap(yaw - self.initial_yaw))
+        self.seen_ring, self.last_seen = True, rospy.Time.from_sec(observation['stamp'])
+        self.phase = 'align'
+        bearing = observation['bearing']
+        # Camera right/down/forward has already become body forward/left/up.
+        # Hold heading and translate left/right; never chase image y with altitude.
+        result.linear.y = clip(self.visual['lateral_gain'] * math.tan(bearing),
+                               self.visual['max_lateral_command'])
+        heading_error = wrap(self.initial_yaw + self.servo.fixed_yaw - yaw)
+        if self.servo.use_yaw and self.fresh_imu(now):
+            result.angular.z = clip(self.visual['yaw_gain'] * heading_error, self.limits['angular_z'])
+        aligned = abs(bearing) <= self.visual['bearing_tolerance_rad']
+        if self.servo.use_yaw:
+            aligned = aligned and self.fresh_imu(now) and abs(heading_error) <= self.visual['yaw_tolerance_rad']
+        self.reason = 'Horizontal alignment: bearing=%+.1f deg' % math.degrees(bearing)
+        if aligned:
             result.linear.y = 0.0
-            result.angular.z = self.servo.heading_command(now.to_sec(), wrap(self.commit_yaw - yaw))
+            if getattr(self, 'aligned_since', None) is None:
+                self.aligned_since = now
+            if (now - self.aligned_since).to_sec() >= self.visual['alignment_settle_s']:
+                self.commit_yaw = yaw
+                rospy.loginfo('Ring aligned: bearing=%+.3f rad, yaw=%+.3f rad; lowering in place',
+                              bearing, yaw)
+                self.transition('RING', 'descend', now)
+                result.linear.z = self.height_command()
+        else:
+            self.aligned_since = None
         return result
 
     def send_route(self, target, now):
@@ -599,15 +546,33 @@ class CompetitionMission:
         if (now - self.stage_since).to_sec() > self.carpet['stage_timeout_s']:
             raise ValueError('Carpet navigation stage timed out')
         if self.phase == 'acquire_pose':
-            if self.fresh_range(now):
-                result.linear.z = self.height_command()
+            # Continue zero vertical RC after the timed pass while waiting for pose.
             if (now - self.phase_since).to_sec() > self.carpet['localization_timeout_s']:
                 raise ValueError('No fresh carpet localization after crossing')
             self.start_carpet_navigation(now)
             return result
         if not self.fresh_pose(now):
             raise ValueError('Carpet pose expired; navigation stopped')
-        p, _ = pose_values(self.pose)
+        p, yaw = pose_values(self.pose)
+        if self.phase == 'enter_map':
+            if (self.planner.clear(p[:2], p[:2])
+                    and self.planner.inside(p[:2], self.planner.resolution)):
+                self.send_route(self.carpet['start_xy_m'], now)
+                self.transition('CARPET', 'to_start', now)
+                return result
+            if not self.planner.obstacle_clear(p[:2], self.entry_xy):
+                raise ValueError('Carpet entry segment intersects an obstacle at ' + str(p[:2]))
+            gain = self.cfg['navigation']['controller']['proportional_gain']['horizontal']
+            velocity = gain * (np.asarray(self.entry_xy) - p[:2])
+            speed = np.linalg.norm(velocity)
+            if speed > self.limits['linear_xy']:
+                velocity *= self.limits['linear_xy'] / speed
+            result.linear.x = math.cos(yaw) * velocity[0] + math.sin(yaw) * velocity[1]
+            result.linear.y = -math.sin(yaw) * velocity[0] + math.cos(yaw) * velocity[1]
+            self.reason = 'Entering carpet: position=(%.2f, %.2f), entry=(%.2f, %.2f)' % (
+                p[0], p[1], self.entry_xy[0], self.entry_xy[1])
+            rospy.loginfo_throttle(1.0, self.reason)
+            return result
         if not self.planner.clear(p[:2], p[:2]):
             raise ValueError('Measured carpet position violates a map or radar exclusion boundary')
         if (self.nav is None or not fresh(self.nav.header.stamp, now, self.validation['navigation_timeout_s'])):
@@ -643,7 +608,25 @@ class CompetitionMission:
         preview.twist = command or Twist()
         self.preview_pub.publish(preview)
         if self.flight_owned and self.velocity_pub and command is not None:
-            self.velocity_pub.publish(command)
+            # Keep internal body-frame commands and forward-time accounting unchanged.
+            driver_command = Twist()
+            driver_command.linear.x = command.linear.x * self.flight['driver_forward_sign']
+            driver_command.linear.y = command.linear.y
+            driver_command.linear.z = command.linear.z
+            driver_command.angular.x = command.angular.x
+            driver_command.angular.y = command.angular.y
+            driver_command.angular.z = command.angular.z
+            self.velocity_pub.publish(driver_command)
+            if self.state == 'RING' and self.phase in ('descend', 'traverse'):
+                rospy.loginfo_throttle(1.0, 'Crossing: phase=%s target=%.2f m ToF=%.2f m driver_x=%+.3f driver_z=%+.3f',
+                                       self.phase, self.flight['fixed_height_m'],
+                                       self.range.range if self.range is not None else float('nan'),
+                                       driver_command.linear.x, driver_command.linear.z)
+            elif self.state == 'CARPET':
+                rospy.loginfo_throttle(1.0,
+                    'Carpet command: phase=%s driver_xyz=(%+.3f, %+.3f, %+.3f) ToF=%.2f m',
+                    self.phase, driver_command.linear.x, driver_command.linear.y, driver_command.linear.z,
+                    self.range.range if self.range is not None else float('nan'))
 
     def tick(self, _):
         with self.lock:
@@ -698,7 +681,7 @@ class CompetitionMission:
                 target_track_id=self.target_track_id,
                 forward_command_time_s=self.forward_time, blind_command_time_s=self.blind_time,
                 blind_allowed=self.blind_allowed,
-                target_height_m=self.flight['fixed_height_m'],
+                target_height_m=self.target_height(),
                 measured_height_m=None if self.range is None else self.range.range))))
 
     def shutdown(self):

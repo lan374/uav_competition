@@ -7,13 +7,15 @@ import rospy
 from geometry_msgs.msg import PoseStamped
 from std_msgs.msg import UInt64
 from rmtt_navigation.msg import RoutePath, NavigationCommand, NavigationStatus
-from rmtt_navigation.configuration import navigation_settings
+from rmtt_navigation.configuration import navigation_settings, competition_settings
 from rmtt_navigation.geometry import fresh, pose_values, point_segment_distance, wrap
 
 
 class Navigation:
     def __init__(self):
         raw = rospy.get_param('~')
+        if 'hough_threshold' in raw.get('detection', {}):
+            raw = competition_settings(raw)
         self.settings = raw
         if 'navigation' in self.settings:
             self.settings = navigation_settings(self.settings['navigation'], self.settings['frames']['map_frame'])
