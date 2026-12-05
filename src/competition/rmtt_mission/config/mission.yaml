@@ -11,7 +11,7 @@ takeoff:
   height_tolerance_m: 0.15   # 搜索高度容差：目标 1.8 米，允许 1.65～1.95 米
   stable_time_s: 0.5         # 连续观察高度基本稳定的时间
   stable_height_span_m: 0.1 # 观察期间 ToF 的最大变化范围
-  vertical_command_limit: 0.20  # 升高固定指令，同时作为升高指令上限
+  vertical_command_limit: 0.50  # 升高固定指令，同时作为升高指令上限
 
 gate:
   use_yaw: true             # A版：旋转找环后回正起始yaw并横移；false退回原策略
@@ -28,17 +28,18 @@ visual_servo:
   search_yaw_command: 0.30  # 搜索旋转指令
   search_lateral_command: 0.08 # 回正丢环后左右平移重找，指令幅值
   search_leg_s: 2.0         # 首次单侧搜索时长；随后每段双倍时长反向往返，非精确距离
-  bearing_tolerance_rad: 0.05  # 水平对准容差，约 2.9°；不要求圆心上下居中
+  bearing_tolerance_rad: 0.08  # 水平对准容差，约 2.9°；不要求圆心上下居中
   alignment_settle_s: 0.35  # 水平对准持续时间，满足后开始原地降高
   lateral_gain: 0.8         # 横移响应；太慢增大，左右振荡减小
   max_lateral_command: 0.10 # 横移指令上限
   yaw_gain: 1.0             # 固定航向对准、降高和穿越时的航向纠偏响应
-  yaw_tolerance_rad: 0.03   # use_yaw=true 时的航向对准容差
+  yaw_tolerance_rad: 0.05   # use_yaw=true 时的航向对准容差
 
 crossing:
   descent_command: 0.12    # 原地下降固定指令的正数幅值，实际发送 -0.12；受 linear_z 限幅
   height_tolerance_m: 0.08  # 降至目标高度加此容差以下即结束下降，不再反向升高
-  forward_command: 0.7     # 沿基准yaw前进的速度请求，转换到机体系并受水平总限幅；不再看环
+  forward_command: 15.0     # 沿基准yaw前进的速度请求，转换到机体系并受水平总限幅；不再看环
+                           #15可行
 
 carpet_navigation:
   # 雷达判定按地图原始半径0.50米；规划独立增加绕行余量，无新增调参项。
@@ -54,13 +55,13 @@ navigation:
     command_timeout_s: 0.8  # 导航状态/指令有效期；超时输出零指令等待恢复
   controller:
     planar: true            # 示例式平面导航：不追 /pose.z，到点不要求高度或yaw精度
-    lookahead_m: 0.15       # 导航前视距离；小则贴近路径，大则更平顺
+    lookahead_m: 0.3       # 导航前视距离；小则贴近路径，大则更平顺
     proportional_gain:
       horizontal: 0.7      # 定位导航水平响应；振荡减小，跟踪迟缓增大
       yaw: 1.0             # 导航期间保持接管时航向；不作为到点门槛
     command_limit:
-      linear_xy: 0.15      # 搜索/对准/穿环的水平指令总上限
-      navigation_linear_xy: 0.25 # 仅定位导航阶段上限；途经点/终点附近自动减速
+      linear_xy: 0.25      # 搜索/对准/穿环的水平指令总上限
+      navigation_linear_xy: 0.30 # 仅定位导航阶段上限；途经点/终点附近自动减速
       linear_z: 0.12       # 原地下降等动作的上下指令上限；平面导航不输出升降
       angular_z: 0.35      # 搜索、航向纠偏和导航的偏航指令上限
     arrival_tolerance:
