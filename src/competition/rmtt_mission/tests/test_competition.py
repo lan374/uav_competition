@@ -358,7 +358,8 @@ class StartupTest(unittest.TestCase):
         self.assertTrue(node.cfg['planar'])
         self.assertAlmostEqual(node.margin, 0.10)
         self.assertEqual(node.cfg['lookahead'], 0.15)
-        self.assertEqual(node.cfg['position_tolerance'], 0.15)
+        self.assertEqual(node.cfg['position_tolerance'], mission['navigation']['controller']['arrival_tolerance']['horizontal_position_m'])
+        self.assertEqual(node.radar_clearance, mission['navigation']['planner']['radar_clearance_m'])
         self.assertEqual(node.cfg['max_xy_speed'], mission['navigation']['controller']['command_limit']['linear_xy'])
 
     def test_legacy_sim_navigation_is_unchanged(self):

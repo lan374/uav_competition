@@ -21,6 +21,7 @@ class Navigation:
             self.settings = navigation_settings(self.settings['navigation'], self.settings['frames']['map_frame'])
         self.cfg = self._normalize_settings(self.settings)
         self.map = raw.get('map')
+        self.radar_clearance = raw.get('navigation', {}).get('planner', {}).get('radar_clearance_m', 0.0)
         self.margin = (raw.get('flight', {}).get('vehicle_radius_m', 0.0) +
                        raw.get('flight', {}).get('safety_clearance_m', 0.0))
         self.lock = threading.RLock()
@@ -167,7 +168,7 @@ class Navigation:
             if not (bounds['x_min_m'] + margin <= p[0] <= bounds['x_max_m'] - margin
                     and bounds['y_min_m'] + margin <= p[1] <= bounds['y_max_m'] - margin):
                 return False
-        return all(point_segment_distance((o['x_m'], o['y_m']), a, b) > o['radius_m'] + margin
+        return all(point_segment_distance((o['x_m'], o['y_m']), a, b) > o['radius_m'] + margin + self.radar_clearance
                    for o in self.map['obstacles'])
 
     def control_continuous(self, now, cmd):

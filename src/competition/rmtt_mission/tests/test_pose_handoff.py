@@ -145,11 +145,16 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.assertEqual(self.m.phase, 'radar_return')
         self.m.send_route.assert_not_called()
 
-    def test_last_flight_pose_hands_off_with_reduced_radar_margin(self):
+    def test_last_flight_pose_in_wider_band_connects_before_planning(self):
         self.airborne('traverse')
         self.m.planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
         self.assertAlmostEqual(self.m.planner.safety_margin, .10)
         self.m.on_pose(waypoint(-.19, -1.06, 1.4, 0, 'map', self.now))
+        self.m.tick(None)
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'recover_clearance'))
+        self.m.path_pub.publish.assert_not_called()
+        self.advance(100.1)
+        self.m.on_pose(waypoint(-.19, -1.25, 1.4, 0, 'map', self.now))
         self.m.tick(None)
         self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'to_start'))
         self.m.path_pub.publish.assert_called_once()

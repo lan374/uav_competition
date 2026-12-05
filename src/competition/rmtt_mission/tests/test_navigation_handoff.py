@@ -105,6 +105,27 @@ class MissionRecoveryTest(unittest.TestCase):
         self.now = rospy.Time.from_sec(stamp)
         self.m.on_pose(waypoint(x, y, 1.4, 0, 'map', self.now))
 
+    def test_wider_planner_follower_and_judge_use_distinct_radii(self):
+        from rmtt_navigation.geometry import point_segment_distance
+        self.setup_route()
+        planner = self.m.planner
+        route = planner.plan((-1.25, -1.25), (1.25, 1.25))
+        fixture = nav_fixtures.ContinuousNavigationTest()
+        fixture.setUp()
+        follower = fixture.nav
+        follower.map = self.m.cfg['map']
+        follower.margin = planner.safety_margin
+        follower.radar_clearance = self.m.cfg['navigation']['planner']['radar_clearance_m']
+        self.assertAlmostEqual(follower.margin, .1)
+        self.assertAlmostEqual(follower.radar_clearance, .15)
+        self.assertTrue(planner.inside((-1.35, -1.35)))  # Boundary not inflated again.
+        for a, b in zip(route, route[1:]):
+            self.assertTrue(follower.segment_clear(a, b))
+            for o in self.m.cfg['map']['obstacles']:
+                self.assertGreater(point_segment_distance([o['x_m'], o['y_m']], a, b), .75)
+        self.assertFalse(follower.segment_clear((-.8, -1.1), (.2, -1.1)))
+        self.assertFalse(self.m.in_radar([-.3, -1.1]))  # .65m is not judge entry.
+
     def test_pose_loss_retains_mission_and_resumes_with_fresh_stream(self):
         self.setup_route()
         route_id = self.m.route

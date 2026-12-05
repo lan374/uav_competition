@@ -10,7 +10,7 @@ flight:
 takeoff:
   height_tolerance_m: 0.15   # 搜索高度容差：目标 1.7 米，允许 1.55～1.85 米
   stable_time_s: 0.5         # 连续观察高度基本稳定的时间
-  stable_height_span_m: 0.05 # 观察期间 ToF 的最大变化范围
+  stable_height_span_m: 0.1 # 观察期间 ToF 的最大变化范围
   vertical_command_limit: 0.20  # 升高固定指令，同时作为升高指令上限
 
 gate:
@@ -19,7 +19,7 @@ gate:
 
 detection:
   enable_tracking: false    # 按原示例每帧独立选最大圆；true 可启用帧间关联
-  hough_threshold: 50.0     # 霍夫累加阈值，降低更灵敏，提高更严格
+  hough_threshold: 40.0     # 霍夫累加阈值，降低更灵敏，提高更严格
   min_radius_px: 60         # 在宽 360 像素的检测图中，最小圆半径
   max_radius_px: 120        # 同一检测图中的最大圆半径；用来排除尺寸不符的目标
 
@@ -28,7 +28,7 @@ visual_servo:
   search_yaw_command: 0.30  # 搜索旋转指令
   search_lateral_command: 0.08 # 回正丢环后左右平移重找，指令幅值
   search_leg_s: 2.0         # 首次单侧搜索时长；随后每段双倍时长反向往返，非精确距离
-  bearing_tolerance_rad: 0.03  # 水平对准容差，约 1.7°；不要求圆心上下居中
+  bearing_tolerance_rad: 0.05  # 水平对准容差，约 2.9°；不要求圆心上下居中
   alignment_settle_s: 0.35  # 水平对准持续时间，满足后开始原地降高
   lateral_gain: 0.8         # 横移响应；太慢增大，左右振荡减小
   max_lateral_command: 0.10 # 横移指令上限
@@ -38,14 +38,16 @@ visual_servo:
 crossing:
   descent_command: 0.12    # 原地下降固定指令的正数幅值，实际发送 -0.12；受 linear_z 限幅
   height_tolerance_m: 0.08  # 降至目标高度加此容差以下即结束下降，不再反向升高
-  forward_command: 0.2     # 沿基准yaw前进的速度请求，转换到机体系并受水平总限幅；不再看环
+  forward_command: 0.7     # 沿基准yaw前进的速度请求，转换到机体系并受水平总限幅；不再看环
 
 carpet_navigation:
-  # 雷达判定按地图原始半径0.50米；规划仍膨胀至0.60米，无新增调参项。
+  # 雷达判定按地图原始半径0.50米；规划独立增加绕行余量，无新增调参项。
   # 误入实际雷达区后固定直飞goal_xy_m并降落，不受下面正常完成策略影响。
   land_at_finish: true     # 正常到终点降落；false仅用于明确需要悬停的测试
 
 navigation:
+  planner:
+    radar_clearance_m: 0.15 # 仅雷达额外绕行余量：0.50+机体0.10+余量0.15=0.75米
   safety:
     pose_timeout_s: 0.8     # 定位有效期；超过后暂停，新定位到达即恢复，不取消路线
     command_timeout_s: 0.8  # 导航状态/指令有效期；超时输出零指令等待恢复
@@ -60,5 +62,5 @@ navigation:
       linear_z: 0.12       # 原地下降等动作的上下指令上限；平面导航不输出升降
       angular_z: 0.35      # 搜索、航向纠偏和导航的偏航指令上限
     arrival_tolerance:
-      horizontal_position_m: 0.15  # 起点/终点容差，小于裁判0.35米；不额外卡高度/yaw
+      horizontal_position_m: 0.3  # 起点/终点容差，小于裁判0.35米；不额外卡高度/yaw
       settle_time_s: 0.20          # 导航到点的持续确认时间

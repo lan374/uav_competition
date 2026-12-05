@@ -22,7 +22,7 @@ class MapDebugTest(unittest.TestCase):
         self.assertEqual(m['radars'][0]['x'], -.3)
         self.assertEqual(m['radars'][0]['y'], -.45)
         self.assertAlmostEqual(m['radars'][0]['radius'], .5)
-        self.assertAlmostEqual(m['radars'][0]['planning_radius'], .6)
+        self.assertAlmostEqual(m['radars'][0]['planning_radius'], .75)
 
     def test_log_preserves_xy_yaw_and_shanghai_event_time(self):
         text = '''[rosout][INFO] 2026-12-05 11:22:04,374: Pose input: frame=map stamp=1796440924.373 age=0.001 s xyz=(-1.210, -1.550, 1.420) yaw=+1.449 rad accepted=True

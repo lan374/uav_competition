@@ -21,7 +21,7 @@ def map_settings(settings):
                 start=settings['carpet_navigation']['start_xy_m'],
                 goal=settings['carpet_navigation']['goal_xy_m'], margin=margin,
                 radars=[dict(name=o['name'], x=o['x_m'], y=o['y_m'], radius=o['radius_m'],
-                             planning_radius=o['radius_m'] + margin) for o in settings['map']['obstacles']])
+                             planning_radius=o['radius_m'] + margin + settings['navigation']['planner']['radar_clearance_m']) for o in settings['map']['obstacles']])
 
 
 def log_file(path):

@@ -242,6 +242,9 @@ def validate_competition_settings(settings):
     positive({'search_height_m': f.get('search_height_m', f['fixed_height_m'])}, ('search_height_m',))
     positive(c, ('forward_command', 'height_tolerance_m', 'descent_command'))
     positive(settings['navigation']['safety'], ('pose_timeout_s', 'command_timeout_s'))
+    clearance = settings['navigation']['planner']['radar_clearance_m']
+    if isinstance(clearance, bool) or not isinstance(clearance, (int, float)) or not math.isfinite(clearance) or clearance < 0:
+        raise ValueError('navigation/planner/radar_clearance_m must be finite and nonnegative')
     if not isinstance(settings['navigation']['controller'].get('planar', False), bool):
         raise ValueError('navigation/controller/planar must be a boolean')
     positive(settings['takeoff'], ('height_tolerance_m', 'vertical_command_limit', 'height_gain',

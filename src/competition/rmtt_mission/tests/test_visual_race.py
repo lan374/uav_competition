@@ -58,6 +58,7 @@ class ContinuousNavigationTest(unittest.TestCase):
         # A simple local map allows the controller behavior to be isolated.
         raw['map']['bounds'] = dict(x_min_m=-2, x_max_m=2, y_min_m=-2, y_max_m=2)
         raw['map']['obstacles'] = []
+        raw['navigation']['planner']['radar_clearance_m'] = 0.0  # Synthetic small-map fixtures.
         with patch('navigation_node.rospy.get_param', return_value=raw), \
                 patch('navigation_node.rospy.Publisher'), patch('navigation_node.rospy.Subscriber'), \
                 patch('navigation_node.rospy.Timer'):

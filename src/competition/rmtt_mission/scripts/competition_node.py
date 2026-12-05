@@ -238,7 +238,7 @@ class CompetitionMission:
         planner = navigation['planner']
         return Planner([bounds[k] for k in ('x_min_m', 'x_max_m', 'y_min_m', 'y_max_m')],
                        self.cfg['map']['grid_resolution_m'],
-                       [{'x': p['x_m'], 'y': p['y_m'], 'radius': p['radius_m']} for p in self.cfg['map']['obstacles']],
+                       [{'x': p['x_m'], 'y': p['y_m'], 'radius': p['radius_m'] + planner['radar_clearance_m']} for p in self.cfg['map']['obstacles']],
                        self.flight['vehicle_radius_m'] + self.flight['safety_clearance_m'],
                        algorithm=planner['algorithm'], python_robotics_root=planner['python_robotics_root'],
                        allow_diagonal_motion=planner['allow_diagonal_motion'])
@@ -668,7 +668,8 @@ class CompetitionMission:
         candidates = []
         for o in obstacles:
             center = np.array([o['x_m'], o['y_m']])
-            radius = o['radius_m'] + self.planner.safety_margin
+            radius = (o['radius_m'] + self.planner.safety_margin
+                      + self.cfg['navigation']['planner']['radar_clearance_m'])
             if np.linalg.norm(p[:2] - center) > radius:
                 continue
             bearing = math.atan2(p[1] - center[1], p[0] - center[0])
