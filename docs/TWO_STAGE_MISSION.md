@@ -163,3 +163,6 @@ MPLCONFIGDIR=/tmp/rmtt-mpl /usr/bin/python3 -m unittest discover \
 - [路径规划实验手册](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/12_无人机路径规划实验手册.pdf)
 - [课程比赛规则](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/15_课程比赛规则.pdf)
 - [本次提供的裁判代码](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/score.py)
+
+当前导航水平指令上限为0.25，由`navigation_linear_xy`单独控制；穿环上限仍0.15。
+接近各段目标时减速的逻辑、两个途经点顺序及到点降落保持不变。指令值不等于实际米/秒。

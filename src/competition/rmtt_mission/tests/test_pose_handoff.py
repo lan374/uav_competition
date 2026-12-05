@@ -168,7 +168,7 @@ class FirstPoseHandoffTest(unittest.TestCase):
         cmd = self.m.velocity_pub.publish.call_args.args[0]
         self.assertAlmostEqual(cmd.linear.x, 0, places=7)
         self.assertLess(cmd.linear.y, 0)  # map +x becomes body right at yaw +90 degrees.
-        self.assertAlmostEqual(abs(cmd.linear.y), self.m.limits['linear_xy'])
+        self.assertAlmostEqual(abs(cmd.linear.y), self.m.horizontal_limit())
         self.assertEqual(cmd.linear.z, 0)
         # Crossing just into the allowed boundary does not start A* on an edge cell.
         self.advance(100.1)

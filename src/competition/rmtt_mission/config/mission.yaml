@@ -59,7 +59,8 @@ navigation:
       horizontal: 0.7      # 定位导航水平响应；振荡减小，跟踪迟缓增大
       yaw: 1.0             # 导航期间保持接管时航向；不作为到点门槛
     command_limit:
-      linear_xy: 0.15      # 穿环和导航共用的水平指令总上限
+      linear_xy: 0.15      # 搜索/对准/穿环的水平指令总上限
+      navigation_linear_xy: 0.25 # 仅定位导航阶段上限；途经点/终点附近自动减速
       linear_z: 0.12       # 原地下降等动作的上下指令上限；平面导航不输出升降
       angular_z: 0.35      # 搜索、航向纠偏和导航的偏航指令上限
     arrival_tolerance:

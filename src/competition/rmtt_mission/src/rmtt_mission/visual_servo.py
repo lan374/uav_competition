@@ -242,6 +242,9 @@ def validate_competition_settings(settings):
     positive({'search_height_m': f.get('search_height_m', f['fixed_height_m'])}, ('search_height_m',))
     positive(c, ('forward_command', 'height_tolerance_m', 'descent_command'))
     positive(settings['navigation']['safety'], ('pose_timeout_s', 'command_timeout_s'))
+    limits = settings['navigation']['controller']['command_limit']
+    if 'navigation_linear_xy' in limits:
+        positive(limits, ('navigation_linear_xy',))
     points = settings['carpet_navigation']['via_points_xy_m']
     if not isinstance(points, list) or any(
             not isinstance(p, (list, tuple)) or len(p) != 2 or any(

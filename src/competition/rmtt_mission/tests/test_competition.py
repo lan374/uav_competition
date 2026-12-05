@@ -367,7 +367,7 @@ class StartupTest(unittest.TestCase):
         self.assertEqual(node.cfg['lookahead'], 0.15)
         self.assertEqual(node.cfg['position_tolerance'], mission['navigation']['controller']['arrival_tolerance']['horizontal_position_m'])
         self.assertEqual(node.radar_clearance, mission['navigation']['planner']['radar_clearance_m'])
-        self.assertEqual(node.cfg['max_xy_speed'], mission['navigation']['controller']['command_limit']['linear_xy'])
+        self.assertEqual(node.cfg['max_xy_speed'], mission['navigation']['controller']['command_limit']['navigation_linear_xy'])
 
     def test_legacy_sim_navigation_is_unchanged(self):
         legacy = yaml.safe_load((ROOT / 'rmtt_navigation/config/controller_sim.yaml').read_text())

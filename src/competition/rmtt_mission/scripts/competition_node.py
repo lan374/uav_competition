@@ -634,11 +634,16 @@ class CompetitionMission:
         self.reason = 'Entered judge radar zone; flying directly to landing goal'
         rospy.logwarn_throttle(1.0, self.reason)
 
+    def horizontal_limit(self):
+        if self.state == 'CARPET':
+            return self.limits.get('navigation_linear_xy', self.limits['linear_xy'])
+        return self.limits['linear_xy']
+
     def horizontal_command(self, target, yaw_target):
         p, yaw = pose_values(self.pose)
         controller = self.cfg['navigation']['controller']
         velocity = controller['proportional_gain']['horizontal'] * (np.asarray(target) - p[:2])
-        velocity *= min(1.0, self.limits['linear_xy'] / max(np.linalg.norm(velocity), 1e-9))
+        velocity *= min(1.0, self.horizontal_limit() / max(np.linalg.norm(velocity), 1e-9))
         command = Twist()
         command.linear.x = float(math.cos(yaw) * velocity[0] + math.sin(yaw) * velocity[1])
         command.linear.y = float(-math.sin(yaw) * velocity[0] + math.cos(yaw) * velocity[1])
@@ -731,8 +736,8 @@ class CompetitionMission:
             gain = self.cfg['navigation']['controller']['proportional_gain']['horizontal']
             velocity = gain * (np.asarray(self.entry_xy) - p[:2])
             speed = np.linalg.norm(velocity)
-            if speed > self.limits['linear_xy']:
-                velocity *= self.limits['linear_xy'] / speed
+            if speed > self.horizontal_limit():
+                velocity *= self.horizontal_limit() / speed
             result.linear.x = math.cos(yaw) * velocity[0] + math.sin(yaw) * velocity[1]
             result.linear.y = -math.sin(yaw) * velocity[0] + math.cos(yaw) * velocity[1]
             self.reason = 'Entering carpet: position=(%.2f, %.2f), entry=(%.2f, %.2f)' % (
@@ -832,7 +837,7 @@ class CompetitionMission:
                     if not np.all(np.isfinite(values)):
                         raise ValueError('Non-finite flight command rejected')
                     norm = math.hypot(command.linear.x, command.linear.y)
-                    factor = min(1.0, self.limits['linear_xy'] / max(norm, 1e-9))
+                    factor = min(1.0, self.horizontal_limit() / max(norm, 1e-9))
                     command.linear.x *= factor
                     command.linear.y *= factor
                     z_limit = (self.takeoff['vertical_command_limit'] if self.state == 'RING' and self.phase == 'height'

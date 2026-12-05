@@ -129,6 +129,38 @@ class MissionRecoveryTest(unittest.TestCase):
         self.assertFalse(follower.segment_clear((-.8, -1.), (.2, -1.)))
         self.assertFalse(self.m.in_radar([-.3, -1.1]))  # .65m is not judge entry.
 
+    def test_navigation_speed_increase_reaches_driver_without_speeding_up_ring(self):
+        self.setup_route()
+        self.m.limits = self.m.cfg['navigation']['controller']['command_limit']
+        fixture = nav_fixtures.ContinuousNavigationTest()
+        fixture.setUp()
+        command = fixture.control(-1)
+        self.assertAlmostEqual(command.linear.x, .25)
+        self.m.command.twist = command
+        self.m.tick(None)
+        actual = self.m.velocity_pub.publish.call_args.args[0]
+        self.assertAlmostEqual(actual.linear.x, .25)
+        self.m.state, self.m.phase = 'RING', 'traverse'
+        self.m.pose = None
+        self.m.crossing['forward_command'] = 3.0
+        self.m.tick(None)
+        actual = self.m.velocity_pub.publish.call_args.args[0]
+        self.assertAlmostEqual(actual.linear.x, .15)
+        self.assertEqual(actual.linear.y, 0)
+
+    def test_faster_follower_still_slows_near_waypoint(self):
+        fixture = nav_fixtures.ContinuousNavigationTest()
+        fixture.setUp()
+        nav = fixture.nav
+        vx, vy = self.m.carpet['via_points_xy_m'][0]
+        nav.route_start = __import__('numpy').array([vx - 1, vy, 1.4])
+        nav.path.poses = [waypoint(vx, vy, 1.4, 0, 'map', self.now)]
+        command = fixture.control(vx - .16, vy)
+        self.assertGreater(command.linear.x, 0)
+        self.assertLess(command.linear.x, .15)
+        self.assertEqual(command.linear.y, 0)
+        self.assertNotEqual(nav.status, 'reached')
+
     def test_pose_loss_retains_mission_and_resumes_with_fresh_stream(self):
         self.setup_route()
         route_id = self.m.route

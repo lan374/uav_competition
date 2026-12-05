@@ -54,7 +54,7 @@ class Navigation:
             'kp_xy': gain['horizontal'],
             'kp_z': gain['vertical'],
             'kp_yaw': gain['yaw'],
-            'max_xy_speed': command_limit['linear_xy'],
+            'max_xy_speed': command_limit.get('navigation_linear_xy', command_limit['linear_xy']),
             'max_z_speed': command_limit['linear_z'],
             'max_yaw_rate': command_limit['angular_z'],
             'position_tolerance': tolerance['horizontal_position_m'],
