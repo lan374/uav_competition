@@ -161,8 +161,8 @@ class MissionRecoveryTest(unittest.TestCase):
         x, y = self.m.carpet['goal_xy_m']
         for _ in range(3):
             deliver(x, y, self.now.to_sec() + .11)
-        self.assertEqual(self.m.state, 'COMPLETE')
-        self.m.land_pub.publish.assert_not_called()
+        self.assertEqual(self.m.state, 'LAND')
+        self.m.land_pub.publish.assert_called_once()
 
     def test_missing_ack_or_stale_command_waits_without_cancelling(self):
         self.setup_route()
@@ -258,7 +258,7 @@ class MissionRecoveryTest(unittest.TestCase):
 
     def test_return_waits_for_pose_resumes_and_lands_even_when_normal_finish_hold(self):
         self.setup_route()
-        self.assertFalse(self.m.carpet['land_at_finish'])
+        self.m.carpet['land_at_finish'] = False  # Explicit hold option must not suppress radar fallback landing.
         self.m.nav = self.m.command = None  # Direct return does not depend on follower acknowledgements.
         self.advance(100.1, x=-.3, y=-.45)
         self.m.carpet_step(self.now)
