@@ -1,0 +1,4 @@
+# Only used by the new ground follower; no aircraft parameters are changed.
+max_speed: 0.3       # m/s
+turn_gain: 4.0      # yaw rate / heading error, as in the original example
+stop_distance: 0.15 # m, horizontal distance to the drone

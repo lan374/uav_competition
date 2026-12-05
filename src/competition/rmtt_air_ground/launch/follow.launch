@@ -1,0 +1,6 @@
+<launch>
+  <!-- For a running original scene; start only the following node. -->
+  <node pkg="rmtt_air_ground" type="ground_follow.py" name="ground_follow" output="screen">
+    <rosparam command="load" file="$(find rmtt_air_ground)/config/follow.yaml"/>
+  </node>
+</launch>

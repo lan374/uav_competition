@@ -1,0 +1,21 @@
+<launch>
+  <!-- Wall time for the existing real drone and referee nodes. -->
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(find hector_gazebo_worlds)/worlds/easy_world.world"/>
+    <arg name="use_sim_time" value="false"/>
+  </include>
+  <group ns="air_ground_display">
+    <param name="robot_description" textfile="$(find rmtt_air_ground)/urdf/drone_display.urdf"/>
+    <node pkg="gazebo_ros" type="spawn_model" name="spawn_drone_display"
+          args="-urdf -param robot_description -model tello -z 0.05"/>
+  </group>
+  <node pkg="hector_quadrotor_demo" type="show_tello.py" name="air_ground_show_drone"/>
+  <group ns="tianbot_mini">
+    <param name="robot_description" command="$(find xacro)/xacro '$(find tianbot_mini)/urdf/tianbot_mini_spawn.xacro' prefix:=tianbot_mini"/>
+    <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher"/>
+    <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher"/>
+    <node name="spawn_car" pkg="gazebo_ros" type="spawn_model"
+          args="-urdf -model tianbot_mini -param robot_description -x 2.5 -y -1.5 -z 0.05"/>
+  </group>
+  <include file="$(find rmtt_air_ground)/launch/follow.launch"/>
+</launch>
