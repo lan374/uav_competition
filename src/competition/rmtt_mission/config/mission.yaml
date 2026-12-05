@@ -38,7 +38,7 @@ visual_servo:
 crossing:
   descent_command: 0.12    # 原地下降固定指令的正数幅值，实际发送 -0.12；受 linear_z 限幅
   height_tolerance_m: 0.08  # 降至目标高度加此容差以下即结束下降，不再反向升高
-  forward_command: 0.2     # 降高完成后持续前进；穿越途中不再使用圆环反馈
+  forward_command: 0.2     # 沿基准yaw前进的速度请求，转换到机体系并受水平总限幅；不再看环
 
 carpet_navigation:
   # 雷达判定按地图原始半径0.50米；规划仍膨胀至0.60米，无新增调参项。

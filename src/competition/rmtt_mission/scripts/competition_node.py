@@ -445,6 +445,13 @@ class CompetitionMission:
             self.reason = 'Waiting to plan carpet route: ' + str(exc)
             rospy.logwarn_throttle(1.0, self.reason)
 
+    def crossing_velocity(self, now, yaw):
+        # Resolve the committed heading into the current body frame. Holding
+        # yaw alone leaves the forward velocity rotating with the aircraft.
+        error = wrap(self.commit_yaw - yaw) if self.fresh_imu(now) else 0.0
+        speed = self.crossing['forward_command']
+        return speed * math.cos(error), speed * math.sin(error)
+
     def _ring_step(self, now):
         """Manual workflow: reach height, center horizontally, then fly through."""
         result = Twist()
@@ -515,14 +522,14 @@ class CompetitionMission:
                     self.stable_poses, self.previous_pose, self.last_pose_stamp = 0, None, None
                     self.transition('RING', 'traverse', now)
                 result.linear.z = 0.0
-                result.linear.x = self.crossing['forward_command']
+                result.linear.x, result.linear.y = self.crossing_velocity(now, yaw)
             return result
         if self.phase == 'traverse':
             if self.start_carpet_navigation(now):
                 return result
             # The ring naturally leaves the field of view while passing through it.
             # Do not require another circle, track ID, roundness vote or blind budget.
-            result.linear.x = self.crossing['forward_command']
+            result.linear.x, result.linear.y = self.crossing_velocity(now, yaw)
             self.using_blind = True
             self.reason = 'Flying forward until a new carpet pose arrives'
             if self.fresh_imu(now):
@@ -760,10 +767,16 @@ class CompetitionMission:
             driver_command.angular.z = command.angular.z
             self.velocity_pub.publish(driver_command)
             if self.state == 'RING' and self.phase in ('descend', 'traverse'):
-                rospy.loginfo_throttle(1.0, 'Crossing: phase=%s target=%.2f m ToF=%.2f m driver_x=%+.3f driver_z=%+.3f',
-                                       self.phase, self.flight['fixed_height_m'],
-                                       self.range.range if self.range is not None else float('nan'),
-                                       driver_command.linear.x, driver_command.linear.z)
+                yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else float('nan')
+                reference = getattr(self, 'commit_yaw', float('nan'))
+                rospy.loginfo_throttle(1.0,
+                    'Crossing: phase=%s target=%.2f m ToF=%.2f m '
+                    'driver_x=%+.3f driver_y=%+.3f driver_z=%+.3f '
+                    'reference_yaw=%+.3f yaw=%+.3f yaw_error=%+.3f yaw_command=%+.3f',
+                    self.phase, self.flight['fixed_height_m'],
+                    self.range.range if self.range is not None else float('nan'),
+                    driver_command.linear.x, driver_command.linear.y, driver_command.linear.z,
+                    reference, yaw, wrap(reference - yaw), driver_command.angular.z)
             elif self.state == 'CARPET':
                 rospy.loginfo_throttle(1.0,
                     'Carpet command: phase=%s driver_xyz=(%+.3f, %+.3f, %+.3f) ToF=%.2f m',

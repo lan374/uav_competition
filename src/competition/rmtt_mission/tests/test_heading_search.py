@@ -67,9 +67,48 @@ class HeadingSearchTest(unittest.TestCase):
         cmd = self.step(101.2, yaw=.08)
         self.assertEqual(self.m.phase, 'traverse')
         cmd = self.step(130, yaw=.08)
-        self.assertEqual(cmd.linear.x, self.m.crossing['forward_command'])
+        self.assertAlmostEqual(cmd.linear.x, self.m.crossing['forward_command'] * math.cos(.08))
+        self.assertAlmostEqual(cmd.linear.y, -self.m.crossing['forward_command'] * math.sin(.08))
         self.assertEqual(cmd.linear.z, 0)
         self.assertLess(cmd.angular.z, 0)
+
+    def assert_reference_velocity(self, command, yaw, reference, speed):
+        # Rotate output back into the yaw reference axes, independently of the
+        # implementation: no commanded cross-track velocity may remain.
+        world_x = math.cos(yaw) * command.linear.x - math.sin(yaw) * command.linear.y
+        world_y = math.sin(yaw) * command.linear.x + math.cos(yaw) * command.linear.y
+        forward = math.cos(reference) * world_x + math.sin(reference) * world_y
+        lateral = -math.sin(reference) * world_x + math.cos(reference) * world_y
+        self.assertAlmostEqual(forward, speed)
+        self.assertAlmostEqual(lateral, 0)
+        self.assertEqual(command.linear.z, 0)
+
+    def test_forward_direction_stays_fixed_for_both_yaw_signs_and_angle_wrap(self):
+        for reference, yaw in ((0, .2), (0, -.2), (1.2, 1.4),
+                               (math.pi - .02, -math.pi + .06)):
+            with self.subTest(reference=reference, yaw=yaw):
+                self.m.phase = 'traverse'
+                self.m.commit_yaw = reference
+                command = self.step(101, yaw=yaw)
+                self.assert_reference_velocity(command, yaw, reference, self.m.crossing['forward_command'])
+
+    def test_first_forward_command_after_descent_uses_same_reference(self):
+        self.m.phase = 'descend'
+        self.m.commit_yaw = .4
+        self.m.range.range = self.m.flight['fixed_height_m']
+        command = self.step(101, yaw=.5)
+        self.assertEqual(self.m.phase, 'traverse')
+        self.assert_reference_velocity(command, .5, .4, self.m.crossing['forward_command'])
+
+    def test_final_speed_limit_preserves_reference_direction(self):
+        self.m.phase = 'traverse'
+        self.m.commit_yaw = .4
+        self.m.crossing['forward_command'] = .2
+        self.m.limits['linear_xy'] = .15
+        self.step(101, yaw=.6)
+        self.m.tick(None)
+        command = self.m.velocity_pub.publish.call_args.args[0]
+        self.assert_reference_velocity(command, .6, .4, .15)
 
     def test_angle_wrap_returns_short_way_and_missing_imu_holds(self):
         self.m.initial_yaw = math.pi - .01
