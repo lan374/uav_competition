@@ -400,25 +400,45 @@ class CompetitionMission:
         return True
 
     def start_carpet_navigation(self, now):
-        # Keep the accepted pose unchanged while validating and planning a route.
         with self.sensor_lock:
             if not self.update_carpet_pose(now):
                 return False
-            p, _ = pose_values(self.pose)
-            if not self.planner.clear(p[:2], p[:2]):
+            # Receiving the new pose ends forward crossing even if planning
+            # needs to wait. A map/route issue must not trigger landing here.
+            self.carpet_goal_phase = 'to_start'
+            self.route_retry_at = now
+            self.stage_since = now
+            self.transition('CARPET', 'plan', now)
+            self.prepare_carpet_route(now)
+            return True
+
+    def prepare_carpet_route(self, now):
+        """Keep the destination while waiting for a usable pose or route."""
+        if now < getattr(self, 'route_retry_at', now):
+            return
+        target_phase = getattr(self, 'carpet_goal_phase', 'to_start')
+        target = self.carpet['goal_xy_m'] if target_phase == 'to_goal' else self.carpet['start_xy_m']
+        p, _ = pose_values(self.pose)
+        try:
+            if not self.planner.obstacle_clear(p[:2], p[:2]):
+                self.reason = 'Waiting for localization outside radar exclusion zones'
+                return
+            if not self.planner.inside(p[:2], self.planner.resolution):
                 self.entry_xy = self.planner.entry_point(p[:2])
                 self.cancel_navigation()
-                self.stage_since = now
                 self.transition('CARPET', 'enter_map', now)
                 rospy.loginfo('Carpet entry: pose=(%.3f, %.3f), entry=(%.3f, %.3f)',
                               p[0], p[1], self.entry_xy[0], self.entry_xy[1])
-                return True
-            rospy.loginfo('Carpet handoff: pose=(%.3f, %.3f); routing to start', p[0], p[1])
-            self.send_route(self.carpet['start_xy_m'], now)
-            if self.state == 'RING':
-                self.stage_since = now
-            self.transition('CARPET', 'to_start', now)
-            return True
+                return
+            self.send_route(target, now)
+            self.transition('CARPET', target_phase, now)
+            self.reason = 'Following route to carpet ' + ('goal' if target_phase == 'to_goal' else 'start')
+        except ValueError as exc:
+            # Retry at the existing command timeout interval, not every 20 Hz tick.
+            self.route_retry_at = now + rospy.Duration(self.validation['navigation_timeout_s'])
+            self.transition('CARPET', 'plan', now)
+            self.reason = 'Waiting to plan carpet route: ' + str(exc)
+            rospy.logwarn_throttle(1.0, self.reason)
 
     def _ring_step(self, now):
         """Manual workflow: reach height, center horizontally, then fly through."""
@@ -574,25 +594,30 @@ class CompetitionMission:
 
     def carpet_step(self, now):
         result = Twist()
-        if (now - self.stage_since).to_sec() > self.carpet['stage_timeout_s']:
-            raise ValueError('Carpet navigation stage timed out')
-        if self.phase == 'acquire_pose':
-            # Continue zero vertical RC after the timed pass while waiting for pose.
-            if (now - self.phase_since).to_sec() > self.carpet['localization_timeout_s']:
-                raise ValueError('No fresh carpet localization after crossing')
-            self.start_carpet_navigation(now)
-            return result
         if not self.fresh_pose(now):
-            raise ValueError('Carpet pose expired; navigation stopped')
+            self.reason = 'Waiting for carpet pose; route retained'
+            return result
         p, yaw = pose_values(self.pose)
+        if self.phase == 'plan':
+            self.prepare_carpet_route(now)
+            return result
+        if not self.planner.obstacle_clear(p[:2], p[:2]):
+            self.reason = 'Waiting for localization outside radar exclusion zones; route retained'
+            return result
+        if self.phase != 'enter_map' and not self.planner.inside(p[:2], self.planner.resolution):
+            self.carpet_goal_phase = self.phase
+            self.cancel_navigation()
+            self.transition('CARPET', 'plan', now)
+            self.prepare_carpet_route(now)
+            return result
         if self.phase == 'enter_map':
-            if (self.planner.clear(p[:2], p[:2])
-                    and self.planner.inside(p[:2], self.planner.resolution)):
-                self.send_route(self.carpet['start_xy_m'], now)
-                self.transition('CARPET', 'to_start', now)
+            if self.planner.inside(p[:2], self.planner.resolution):
+                self.prepare_carpet_route(now)
                 return result
             if not self.planner.obstacle_clear(p[:2], self.entry_xy):
-                raise ValueError('Carpet entry segment intersects an obstacle at ' + str(p[:2]))
+                self.transition('CARPET', 'plan', now)
+                self.prepare_carpet_route(now)
+                return result
             gain = self.cfg['navigation']['controller']['proportional_gain']['horizontal']
             velocity = gain * (np.asarray(self.entry_xy) - p[:2])
             speed = np.linalg.norm(velocity)
@@ -604,32 +629,33 @@ class CompetitionMission:
                 p[0], p[1], self.entry_xy[0], self.entry_xy[1])
             rospy.loginfo_throttle(1.0, self.reason)
             return result
-        if not self.planner.clear(p[:2], p[:2]):
-            raise ValueError('Measured carpet position violates a map or radar exclusion boundary')
-        if (self.nav is None or not fresh(self.nav.header.stamp, now, self.validation['navigation_timeout_s'])):
-            raise ValueError('Navigation heartbeat expired')
-        if (now - self.route_sent).to_sec() <= self.validation['navigation_timeout_s'] and (
-                self.nav.route_id != self.route or self.command is None or self.command.route_id != self.route):
+        if (self.nav is None or not fresh(self.nav.header.stamp, now, self.validation['navigation_timeout_s'])
+                or self.nav.route_id != self.route):
+            self.reason = 'Waiting for navigation route acknowledgement; route retained'
             return result
-        if self.nav.route_id == self.route and self.nav.status == 'replan':
-            self.send_route(self.carpet['start_xy_m'] if self.phase == 'to_start' else self.carpet['goal_xy_m'], now)
-            self.reason = 'Replanning from the current safe carpet position'
+        if self.nav.status in ('replan', 'rejected', 'path_deviation'):
+            self.carpet_goal_phase = self.phase
+            self.prepare_carpet_route(now)
             return result
-        if self.nav.route_id != self.route or self.nav.status not in ('active', 'recovering', 'reached'):
-            raise ValueError('Navigation failed or route not acknowledged: ' + self.nav.status)
-        if (self.command is None or self.command.route_id != self.route
-                or not fresh(self.command.header.stamp, now, self.validation['navigation_timeout_s'])):
-            raise ValueError('Navigation command stream expired')
+        if self.nav.status in ('waiting_pose', 'pose_lost', 'idle'):
+            self.reason = 'Waiting for navigation pose; route retained'
+            return result
         if self.nav.status == 'reached':
             if self.phase == 'to_start':
-                self.send_route(self.carpet['goal_xy_m'], now)
-                self.transition('CARPET', 'to_goal', now)
+                self.carpet_goal_phase = 'to_goal'
+                self.transition('CARPET', 'plan', now)
+                self.prepare_carpet_route(now)
             else:
                 self.cancel_navigation()
                 if self.carpet['land_at_finish']:
                     self.land(now, 'Carpet goal reached; landing requested')
                 else:
                     self.transition('COMPLETE', 'hold', now)
+            return result
+        if (self.nav.status not in ('active', 'recovering') or self.command is None
+                or self.command.route_id != self.route
+                or not fresh(self.command.header.stamp, now, self.validation['navigation_timeout_s'])):
+            self.reason = 'Waiting for current navigation command; route retained'
             return result
         return copy.deepcopy(self.command.twist)
 
@@ -694,7 +720,7 @@ class CompetitionMission:
                     command.angular.z = clip(command.angular.z, self.limits['angular_z'])
             except (ValueError, KeyError, TypeError) as exc:
                 rospy.logerr('Mission stopped: %s', exc)
-                if self.state == 'RING' or (self.state == 'CARPET' and self.phase == 'acquire_pose'):
+                if self.state == 'RING':
                     self.land(now, str(exc))
                     command = None
                 else:

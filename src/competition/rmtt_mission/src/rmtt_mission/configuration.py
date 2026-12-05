@@ -107,6 +107,10 @@ DEFAULT_SETTINGS = competition_settings({'system': {'site_configured': True},
 def resolve_settings(settings):
     result = merge(DEFAULT_SETTINGS, settings)
     result['navigation'] = navigation_settings(result['navigation'], result['frames']['map_frame'])
+    # Mission and follower use the same visible timeout settings.
+    safety = result['navigation']['safety']
+    result['validation']['pose_timeout_s'] = safety['pose_timeout_s']
+    result['validation']['navigation_timeout_s'] = safety['command_timeout_s']
     return result
 
 

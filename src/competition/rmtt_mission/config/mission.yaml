@@ -3,7 +3,7 @@
 
 flight:
   search_height_m: 1.7       # 搜索、识别及水平对准高度
-  fixed_height_m: 1.4        # 对准后原地降到此高度，再以零升降指令直穿；导航目标共用此高度
+  fixed_height_m: 1.4        # 对准后下降目标；直穿及平面导航升降指令为零
   driver_forward_sign: 1    # 前后方向修正：-1 反向，1 标准方向（与示例前进一致）
   takeoff_wait_s: 3.0        # 起飞后等待驱动完成起飞，再接管速度
 
@@ -44,16 +44,19 @@ carpet_navigation:
   land_at_finish: false    # false 到终点悬停；true 到终点降落
 
 navigation:
+  safety:
+    pose_timeout_s: 0.8     # 定位有效期；超过后暂停，新定位到达即恢复，不取消路线
+    command_timeout_s: 0.8  # 导航状态/指令有效期；超时输出零指令等待恢复
   controller:
+    planar: true            # 示例式平面导航：不追 /pose.z，到点不要求高度或yaw精度
     lookahead_m: 0.15       # 导航前视距离；小则贴近路径，大则更平顺
     proportional_gain:
       horizontal: 0.7      # 定位导航水平响应；振荡减小，跟踪迟缓增大
+      yaw: 1.0             # 导航期间保持接管时航向；不作为到点门槛
     command_limit:
       linear_xy: 0.15      # 穿环和导航共用的水平指令总上限
-      linear_z: 0.12       # 定高、降高、穿越及导航的上下指令上限
+      linear_z: 0.12       # 原地下降等动作的上下指令上限；平面导航不输出升降
       angular_z: 0.35      # 搜索、航向纠偏和导航的偏航指令上限
     arrival_tolerance:
-      horizontal_position_m: 0.10  # 到比赛起点/终点的水平容差
-      vertical_position_m: 0.12    # 导航到点的高度容差
-      yaw_rad: 0.10                # 导航到点的航向容差
+      horizontal_position_m: 0.15  # 起点/终点容差，小于裁判0.35米；不额外卡高度/yaw
       settle_time_s: 0.20          # 导航到点的持续确认时间

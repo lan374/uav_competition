@@ -309,7 +309,7 @@ class MissionTest(unittest.TestCase):
         self.airborne()
         self.m.state, self.m.phase = 'CARPET', 'to_start'
         self.m.tick(None)
-        self.assertEqual(self.m.state, 'ABORTED')
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'to_start'))
         command = self.m.velocity_pub.publish.call_args[0][0]
         self.assertEqual(command, type(command)())
 
@@ -352,9 +352,13 @@ class StartupTest(unittest.TestCase):
         self.assertEqual(node.cfg['kp_xy'], 0.83)
         mission = resolve_settings(raw)
         self.assertEqual(node.map, mission['map'])
+        self.assertEqual(node.cfg['pose_timeout'], mission['validation']['pose_timeout_s'])
+        self.assertEqual(mission['navigation']['safety']['command_timeout_s'],
+                         mission['validation']['navigation_timeout_s'])
+        self.assertTrue(node.cfg['planar'])
         self.assertAlmostEqual(node.margin, 0.10)
         self.assertEqual(node.cfg['lookahead'], 0.15)
-        self.assertEqual(node.cfg['position_tolerance'], 0.10)
+        self.assertEqual(node.cfg['position_tolerance'], 0.15)
         self.assertEqual(node.cfg['max_xy_speed'], mission['navigation']['controller']['command_limit']['linear_xy'])
 
     def test_legacy_sim_navigation_is_unchanged(self):

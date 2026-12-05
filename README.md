@@ -6,6 +6,10 @@
 
 当前 yaw 对照分支的控制差异与切换方法见 [起始 yaw 穿环测试](docs/YAW_BRANCH_TESTS.md)。本分支为 A：旋转找环后回正并横移。
 
+已合入 `codex/navigation-handoff`：导航默认采用平面控制，定位/指令中断时暂停并保留目标，恢复后继续；
+路线顺序仍为穿环后进入定位毯、到比赛起点、绕雷达到终点。配置见 `navigation` 分组。
+雷达规划禁区内仍暂停，定位回到可通行区域后继续，不能保证停在禁区内时自行脱离。
+
 ## 从哪里开始
 
 - **只读俯视地图与日志回放**：[docs/MAP_DEBUG.md](docs/MAP_DEBUG.md)。实时入口 `./scripts/open_uav_map.sh`，不改变飞行主控。

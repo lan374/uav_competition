@@ -107,7 +107,7 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.airborne('traverse')
         self.m.send_route = Mock()
         self.m.on_pose(self.pose())
-        self.advance(100.5)
+        self.advance(100.9)
         self.m.ring_step(self.now)
         self.m.send_route.assert_not_called()
         self.assertEqual(self.m.state, 'RING')
@@ -130,15 +130,20 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.m.send_route.assert_called_once()
 
 
-    def test_radar_entry_still_rejects_unsafe_pose_with_real_planner(self):
+    def test_radar_entry_waits_without_landing_and_resumes_with_usable_pose(self):
         self.airborne('traverse')
         self.m.planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
         self.m.send_route = Mock()
         self.m.on_pose(waypoint(-.3, -.45, 1.4, 0, 'map', self.now))
         self.m.tick(None)
-        self.assertEqual(self.m.state, 'LAND')
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'plan'))
         self.m.send_route.assert_not_called()
-        self.m.land_pub.publish.assert_called_once()
+        self.m.land_pub.publish.assert_not_called()
+        self.advance(100.1)
+        self.m.on_pose(self.pose())
+        self.m.tick(None)
+        self.assertEqual(self.m.phase, 'to_start')
+        self.m.send_route.assert_called_once()
 
     def test_last_flight_pose_hands_off_with_reduced_radar_margin(self):
         self.airborne('traverse')

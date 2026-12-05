@@ -46,6 +46,7 @@ class Navigation:
         tolerance = controller['arrival_tolerance']
         safety = settings['safety']
         return {
+            'planar': controller.get('planar', False),
             'map_frame': settings['frames']['map_frame'],
             'rate': settings['loop']['control_rate_hz'],
             'kp_xy': gain['horizontal'],
@@ -84,15 +85,20 @@ class Navigation:
                     if p.header.frame_id != self.cfg['map_frame']:
                         raise ValueError('Inconsistent waypoint frame')
                     pose_values(p)
-                if self.pose is None or not fresh(self.pose.header.stamp, rospy.Time.now(), self.cfg['pose_timeout']):
-                    raise ValueError('No fresh pose available')
-                self.segment_start = pose_values(self.pose)[0]
-                self.route_start = self.segment_start.copy()
+                self.route_start = None
                 self.arrival_stamp = None
-                self.status = 'active'
+                self.status = 'waiting_pose'
+                if self.pose is not None and fresh(self.pose.header.stamp, rospy.Time.now(), self.cfg['pose_timeout']):
+                    self.activate_route()
             except ValueError as exc:
                 self.status = 'rejected'
                 rospy.logwarn(str(exc))
+
+    def activate_route(self):
+        if self.route_start is None:
+            self.segment_start = pose_values(self.pose)[0]
+            self.route_start = self.segment_start.copy()
+        self.status = 'active'
 
     def on_cancel(self, msg):
         with self.lock:
@@ -106,10 +112,13 @@ class Navigation:
             cmd = NavigationCommand()
             cmd.header.stamp, cmd.header.frame_id = now, 'base_link'
             cmd.route_id = self.route_id
-            if self.status in ('active', 'reached', 'recovering'):
+            if self.status in ('active', 'reached', 'recovering', 'waiting_pose', 'pose_lost'):
                 if self.pose is None or not fresh(self.pose.header.stamp, now, self.cfg['pose_timeout']):
                     self.status = 'pose_lost'
+                    self.settled = self.arrival_stamp = None
                 else:
+                    if self.status in ('waiting_pose', 'pose_lost'):
+                        self.activate_route()
                     self.control(now, cmd)
             self.cmd_pub.publish(cmd)
             status = NavigationStatus()
@@ -127,7 +136,8 @@ class Navigation:
             return
         error, eyaw = target - p, wrap(target_yaw - yaw)
         reached = (np.linalg.norm(error[:2]) <= self.cfg['position_tolerance'] and
-                   abs(error[2]) <= self.cfg['height_tolerance'] and abs(eyaw) <= self.cfg['yaw_tolerance'])
+                   (self.cfg['planar'] or (abs(error[2]) <= self.cfg['height_tolerance']
+                                          and abs(eyaw) <= self.cfg['yaw_tolerance'])))
         if reached:
             self.settled = self.settled or now
             if (now - self.settled).to_sec() >= self.cfg['settle_time']:
@@ -144,7 +154,8 @@ class Navigation:
         v *= min(1.0, self.cfg['max_xy_speed'] / max(np.linalg.norm(v), 1e-9))
         cmd.twist.linear.x = float(math.cos(yaw) * v[0] + math.sin(yaw) * v[1])
         cmd.twist.linear.y = float(-math.sin(yaw) * v[0] + math.cos(yaw) * v[1])
-        cmd.twist.linear.z = float(np.clip(self.cfg['kp_z'] * error[2], -self.cfg['max_z_speed'], self.cfg['max_z_speed']))
+        cmd.twist.linear.z = (0.0 if self.cfg['planar'] else
+                             float(np.clip(self.cfg['kp_z'] * error[2], -self.cfg['max_z_speed'], self.cfg['max_z_speed'])))
         cmd.twist.angular.z = float(np.clip(self.cfg['kp_yaw'] * eyaw, -self.cfg['max_yaw_rate'], self.cfg['max_yaw_rate']))
 
     def segment_clear(self, a, b):
@@ -196,7 +207,8 @@ class Navigation:
         final, final_yaw = pose_values(self.path.poses[-1])
         error, eyaw = final - p, wrap(final_yaw - yaw)
         reached = (np.linalg.norm(error[:2]) <= self.cfg['position_tolerance'] and
-                   abs(error[2]) <= self.cfg['height_tolerance'] and abs(eyaw) <= self.cfg['yaw_tolerance']
+                   (self.cfg['planar'] or (abs(error[2]) <= self.cfg['height_tolerance']
+                                          and abs(eyaw) <= self.cfg['yaw_tolerance']))
                    and self.segment_clear(p[:2], final[:2]))
         self.status = 'recovering' if distance > self.cfg['max_path_error'] else 'active'
         if not reached:
@@ -216,7 +228,8 @@ class Navigation:
             velocity = horizontal / np.linalg.norm(horizontal) * speed
             cmd.twist.linear.x = float(math.cos(yaw) * velocity[0] + math.sin(yaw) * velocity[1])
             cmd.twist.linear.y = float(-math.sin(yaw) * velocity[0] + math.cos(yaw) * velocity[1])
-        cmd.twist.linear.z = float(np.clip(self.cfg['kp_z'] * error[2], -self.cfg['max_z_speed'], self.cfg['max_z_speed']))
+        cmd.twist.linear.z = (0.0 if self.cfg['planar'] else
+                             float(np.clip(self.cfg['kp_z'] * error[2], -self.cfg['max_z_speed'], self.cfg['max_z_speed'])))
         cmd.twist.angular.z = float(np.clip(self.cfg['kp_yaw'] * eyaw, -self.cfg['max_yaw_rate'], self.cfg['max_yaw_rate']))
 
 
