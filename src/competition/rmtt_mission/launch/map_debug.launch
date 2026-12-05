@@ -1,0 +1,10 @@
+<launch>
+  <!-- 独立只读界面；不启动驱动/主控，不调用任何飞行服务。 -->
+  <arg name="pose_topic" default="/pose"/>
+  <arg name="path_topic" default="/gate_mission/navigation/path"/>
+  <arg name="status_topic" default="/gate_mission/mission/status"/>
+  <arg name="mission_config" default="$(find rmtt_mission)/config/mission.yaml"/>
+  <arg name="port" default="8767"/>
+  <node pkg="rmtt_mission" type="map_debug_node.py" name="map_debug" output="screen"
+        args="--config $(arg mission_config) --port $(arg port) --pose-topic $(arg pose_topic) --path-topic $(arg path_topic) --status-topic $(arg status_topic) --no-browser"/>
+</launch>

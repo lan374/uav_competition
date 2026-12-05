@@ -8,6 +8,8 @@
 
 ## 从哪里开始
 
+- **只读俯视地图与日志回放**：[docs/MAP_DEBUG.md](docs/MAP_DEBUG.md)。实时入口 `./scripts/open_uav_map.sh`，不改变飞行主控。
+
 - **实机策略与调参配置**：[config/mission.yaml](config/mission.yaml)。这是指向包内配置的相对链接，没有第二份副本。
 - **算法流程、方案与示例对应关系**：[docs/TWO_STAGE_MISSION.md](docs/TWO_STAGE_MISSION.md)。
 - **当前参数、搜索方向和调参顺序**：[docs/PARAMETERS_AND_TUNING.md](docs/PARAMETERS_AND_TUNING.md)。
