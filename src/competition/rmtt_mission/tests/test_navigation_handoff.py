@@ -205,15 +205,104 @@ class MissionRecoveryTest(unittest.TestCase):
         self.assertEqual(self.m.send_route.call_count, 2)
         self.assertEqual(self.m.phase, 'to_start')
 
-    def test_radar_pose_during_route_pauses_and_usable_pose_resumes(self):
+    def test_radar_entry_latches_return_even_after_leaving_disk(self):
         self.setup_route()
         self.advance(100.1, x=-.3, y=-.45)
-        self.assertEqual(self.m.carpet_step(self.now), Twist())
-        self.m.cancel_pub.publish.assert_not_called()
+        command = self.m.carpet_step(self.now)
+        self.assertEqual(self.m.phase, 'radar_return')
+        self.assertGreater(command.linear.x, 0)
+        self.assertGreater(command.linear.y, 0)
+        self.assertEqual(command.linear.z, 0)
+        self.m.cancel_pub.publish.assert_called_once()
         self.m.land_pub.publish.assert_not_called()
         self.advance(100.2)
-        self.m.nav.header.stamp = self.m.command.header.stamp = self.now
-        self.assertEqual(self.m.carpet_step(self.now).linear.x, .08)
+        self.m.carpet_step(self.now)
+        self.assertEqual(self.m.phase, 'radar_return')
+        self.m.cancel_pub.publish.assert_called_once()
+
+    def test_annulus_reconnects_without_radar_fallback_and_preserves_goal(self):
+        import numpy as np
+        from rmtt_navigation.geometry import point_segment_distance
+        self.setup_route()
+        self.m.phase = 'to_goal'
+        self.advance(100.1, x=-.12, y=-1.)
+        command = self.m.carpet_step(self.now)
+        self.assertEqual(self.m.phase, 'recover_clearance')
+        self.assertEqual(self.m.carpet_goal_phase, 'to_goal')
+        self.assertLess(command.linear.y, 0)
+        self.assertGreater(np.hypot(command.linear.x, command.linear.y), 0)
+        self.assertEqual(command.linear.z, 0)
+        self.assertFalse(self.m.in_radar([-.12, -1.]))
+        # Simulate the connection at 20Hz; every movement segment avoids real disks.
+        p = np.array([-.12, -1.])
+        for i in range(1, 241):
+            self.advance(100.1 + i * .05, x=p[0], y=p[1])
+            command = self.m.carpet_step(self.now)
+            if self.m.phase == 'to_goal':
+                break
+            q = p + .05 * np.array([command.linear.x, command.linear.y])
+            for o in self.m.cfg['map']['obstacles']:
+                self.assertGreaterEqual(point_segment_distance([o['x_m'], o['y_m']], p, q), o['radius_m'])
+            p = q
+        self.assertEqual(self.m.phase, 'to_goal')
+        self.m.land_pub.publish.assert_not_called()
+
+    def test_judge_radius_is_strict_and_both_radars_trigger(self):
+        self.setup_route()
+        self.assertFalse(self.m.in_radar([.2, -.45]))
+        self.assertTrue(self.m.in_radar([.199, -.45]))
+        self.assertFalse(self.m.in_radar([-.12, -1.]))
+        self.advance(100.1, x=.35, y=.55)
+        self.m.carpet_step(self.now)
+        self.assertEqual(self.m.phase, 'radar_return')
+
+    def test_return_waits_for_pose_resumes_and_lands_even_when_normal_finish_hold(self):
+        self.setup_route()
+        self.assertFalse(self.m.carpet['land_at_finish'])
+        self.m.nav = self.m.command = None  # Direct return does not depend on follower acknowledgements.
+        self.advance(100.1, x=-.3, y=-.45)
+        self.m.carpet_step(self.now)
+        self.now = rospy.Time(102)
+        self.assertEqual(self.m.carpet_step(self.now), Twist())
+        self.assertEqual(self.m.phase, 'radar_return')
+        self.advance(102.1)
+        self.assertGreater(self.m.carpet_step(self.now).linear.x, 0)
+        self.advance(103, x=1.25, y=1.25)
+        self.assertEqual(self.m.carpet_step(self.now), Twist())
+        self.now = rospy.Time.from_sec(103.3)
+        self.m.carpet_step(self.now)  # Same sample cannot confirm arrival.
+        self.m.land_pub.publish.assert_not_called()
+        self.advance(103.3, x=1.25, y=1.25)
+        self.m.carpet_step(self.now)
+        self.assertEqual(self.m.state, 'LAND')
+        self.m.land_pub.publish.assert_called_once()
+
+    def test_return_arrival_restarts_after_sample_gap_or_leaving_goal(self):
+        self.setup_route()
+        self.advance(100.1, x=-.3, y=-.45)
+        self.m.carpet_step(self.now)
+        for stamp, x, y in ((101, 1.25, 1.25), (102, 1.25, 1.25),
+                            (102.1, 1., 1.), (102.2, 1.25, 1.25)):
+            self.advance(stamp, x=x, y=y)
+            self.m.carpet_step(self.now)
+            self.m.land_pub.publish.assert_not_called()
+        self.advance(102.41, x=1.25, y=1.25)
+        self.m.carpet_step(self.now)
+        self.m.land_pub.publish.assert_called_once()
+
+    def test_return_uses_map_to_body_transform_and_holds_heading(self):
+        import math
+        self.setup_route()
+        self.advance(100.1, x=-.3, y=-.45)
+        self.m.pose = waypoint(-.3, -.45, 1.4, math.pi / 2, 'map', self.now)
+        command = self.m.carpet_step(self.now)
+        self.assertGreater(command.linear.x, 0)
+        self.assertLess(command.linear.y, 0)
+        self.assertAlmostEqual(command.angular.z, 0)
+        self.advance(100.2, x=-.3, y=-.45)
+        command = self.m.carpet_step(self.now)
+        self.assertGreater(command.angular.z, 0)
+        self.assertEqual(command.linear.z, 0)
 
 
 if __name__ == '__main__':

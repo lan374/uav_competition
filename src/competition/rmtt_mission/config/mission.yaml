@@ -41,7 +41,9 @@ crossing:
   forward_command: 0.2     # 降高完成后持续前进；穿越途中不再使用圆环反馈
 
 carpet_navigation:
-  land_at_finish: false    # false 到终点悬停；true 到终点降落
+  # 雷达判定按地图原始半径0.50米；规划仍膨胀至0.60米，无新增调参项。
+  # 误入实际雷达区后固定直飞goal_xy_m并降落，不受下面正常完成策略影响。
+  land_at_finish: false    # 正常到终点：false悬停，true降落
 
 navigation:
   safety:

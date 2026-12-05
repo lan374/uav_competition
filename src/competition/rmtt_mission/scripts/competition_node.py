@@ -21,7 +21,7 @@ from rmtt_mission.configuration import resolve_settings, perception_settings
 from rmtt_mission.heading_search import HeadingSearch
 from rmtt_mission.visual_servo import VisualServo, clip, wrap, validate_competition_settings
 from rmtt_perception.image_ring import RingImageDetector
-from rmtt_navigation.geometry import fresh, pose_values, waypoint
+from rmtt_navigation.geometry import fresh, pose_values, waypoint, point_segment_distance
 from rmtt_navigation.planner import Planner
 from rmtt_navigation.msg import RoutePath, NavigationCommand, NavigationStatus
 
@@ -420,8 +420,13 @@ class CompetitionMission:
         target = self.carpet['goal_xy_m'] if target_phase == 'to_goal' else self.carpet['start_xy_m']
         p, _ = pose_values(self.pose)
         try:
+            if self.in_radar(p[:2]):
+                self.begin_radar_return(now)
+                return
             if not self.planner.obstacle_clear(p[:2], p[:2]):
-                self.reason = 'Waiting for localization outside radar exclusion zones'
+                self.cancel_navigation()
+                self.transition('CARPET', 'recover_clearance', now)
+                self.reason = 'Returning outside planning inflation; not inside judge radar zone'
                 return
             if not self.planner.inside(p[:2], self.planner.resolution):
                 self.entry_xy = self.planner.entry_point(p[:2])
@@ -592,18 +597,98 @@ class CompetitionMission:
         self.route_sent, self.nav_active, self.command = now, True, None
         self.path_pub.publish(RoutePath(route_id=self.route, path=path))
 
+    def in_radar(self, xy):
+        # Match score.py exactly: strict horizontal distance, no body inflation.
+        return any(np.linalg.norm(np.asarray(xy) - [o['x_m'], o['y_m']]) < o['radius_m']
+                   for o in self.cfg['map']['obstacles'])
+
+    def begin_radar_return(self, now):
+        self.cancel_navigation()
+        self.return_yaw = pose_values(self.pose)[1]
+        self.return_arrival_stamp = self.return_last_stamp = None
+        self.transition('CARPET', 'radar_return', now)
+        self.reason = 'Entered judge radar zone; flying directly to landing goal'
+        rospy.logwarn_throttle(1.0, self.reason)
+
+    def horizontal_command(self, target, yaw_target):
+        p, yaw = pose_values(self.pose)
+        controller = self.cfg['navigation']['controller']
+        velocity = controller['proportional_gain']['horizontal'] * (np.asarray(target) - p[:2])
+        velocity *= min(1.0, self.limits['linear_xy'] / max(np.linalg.norm(velocity), 1e-9))
+        command = Twist()
+        command.linear.x = float(math.cos(yaw) * velocity[0] + math.sin(yaw) * velocity[1])
+        command.linear.y = float(-math.sin(yaw) * velocity[0] + math.cos(yaw) * velocity[1])
+        command.angular.z = clip(controller['proportional_gain']['yaw'] * wrap(yaw_target - yaw),
+                                 self.limits['angular_z'])
+        return command
+
+    def radar_return_step(self, now):
+        p, _ = pose_values(self.pose)
+        tolerance = self.cfg['navigation']['controller']['arrival_tolerance']
+        if np.linalg.norm(p[:2] - self.carpet['goal_xy_m']) <= tolerance['horizontal_position_m']:
+            stamp = self.pose.header.stamp
+            if (self.return_last_stamp is not None and
+                    (stamp - self.return_last_stamp).to_sec() > self.validation['pose_timeout_s']):
+                self.return_arrival_stamp = None
+            self.return_last_stamp = stamp
+            self.return_arrival_stamp = self.return_arrival_stamp or stamp
+            if (stamp - self.return_arrival_stamp).to_sec() >= tolerance['settle_time_s']:
+                self.land(now, 'Radar fallback reached landing goal')
+            return Twist()
+        self.return_arrival_stamp = self.return_last_stamp = None
+        return self.horizontal_command(self.carpet['goal_xy_m'], self.return_yaw)
+
+    def recover_clearance_step(self, now):
+        p, yaw = pose_values(self.pose)
+        if self.planner.obstacle_clear(p[:2], p[:2]):
+            self.route_retry_at = now
+            self.transition('CARPET', 'plan', now)
+            self.prepare_carpet_route(now)
+            return Twist()
+        # Only the planning inflation is relaxed for this short connection.
+        # Candidate connections still stay outside every judge radar disk.
+        obstacles = self.cfg['map']['obstacles']
+        candidates = []
+        for o in obstacles:
+            center = np.array([o['x_m'], o['y_m']])
+            radius = o['radius_m'] + self.planner.safety_margin
+            if np.linalg.norm(p[:2] - center) > radius:
+                continue
+            bearing = math.atan2(p[1] - center[1], p[0] - center[0])
+            for angle in bearing + np.linspace(-math.pi, math.pi, 33):
+                q = center + (radius + self.planner.resolution) * np.array([math.cos(angle), math.sin(angle)])
+                if self.planner.clear(q, q) and all(
+                        point_segment_distance([other['x_m'], other['y_m']], p[:2], q) >= other['radius_m']
+                        for other in obstacles):
+                    candidates.append(q)
+        if not candidates:
+            self.reason = 'Waiting for a connection outside judge radar disks'
+            return Twist()
+        target = min(candidates, key=lambda q: np.linalg.norm(q - p[:2]))
+        self.reason = 'Recovering planning clearance; judge radar zone not entered'
+        return self.horizontal_command(target, yaw)
+
     def carpet_step(self, now):
         result = Twist()
         if not self.fresh_pose(now):
+            self.return_arrival_stamp = self.return_last_stamp = None
             self.reason = 'Waiting for carpet pose; route retained'
             return result
         p, yaw = pose_values(self.pose)
+        if self.phase != 'radar_return' and self.in_radar(p[:2]):
+            self.begin_radar_return(now)
+        if self.phase == 'radar_return':
+            return self.radar_return_step(now)
+        if self.phase == 'recover_clearance':
+            return self.recover_clearance_step(now)
         if self.phase == 'plan':
             self.prepare_carpet_route(now)
             return result
         if not self.planner.obstacle_clear(p[:2], p[:2]):
-            self.reason = 'Waiting for localization outside radar exclusion zones; route retained'
-            return result
+            self.carpet_goal_phase = self.phase if self.phase in ('to_start', 'to_goal') else getattr(self, 'carpet_goal_phase', 'to_start')
+            self.cancel_navigation()
+            self.transition('CARPET', 'recover_clearance', now)
+            return self.recover_clearance_step(now)
         if self.phase != 'enter_map' and not self.planner.inside(p[:2], self.planner.resolution):
             self.carpet_goal_phase = self.phase
             self.cancel_navigation()
