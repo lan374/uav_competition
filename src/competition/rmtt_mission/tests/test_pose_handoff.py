@@ -107,7 +107,7 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.airborne('traverse')
         self.m.send_route = Mock()
         self.m.on_pose(self.pose())
-        self.advance(100.5)
+        self.advance(100.9)
         self.m.ring_step(self.now)
         self.m.send_route.assert_not_called()
         self.assertEqual(self.m.state, 'RING')
@@ -130,21 +130,31 @@ class FirstPoseHandoffTest(unittest.TestCase):
         self.m.send_route.assert_called_once()
 
 
-    def test_radar_entry_still_rejects_unsafe_pose_with_real_planner(self):
+    def test_radar_entry_commits_to_direct_landing_return(self):
         self.airborne('traverse')
         self.m.planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
         self.m.send_route = Mock()
         self.m.on_pose(waypoint(-.3, -.45, 1.4, 0, 'map', self.now))
         self.m.tick(None)
-        self.assertEqual(self.m.state, 'LAND')
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'radar_return'))
         self.m.send_route.assert_not_called()
-        self.m.land_pub.publish.assert_called_once()
+        self.m.land_pub.publish.assert_not_called()
+        self.advance(100.1)
+        self.m.on_pose(self.pose())
+        self.m.tick(None)
+        self.assertEqual(self.m.phase, 'radar_return')
+        self.m.send_route.assert_not_called()
 
-    def test_last_flight_pose_hands_off_with_reduced_radar_margin(self):
+    def test_last_flight_pose_in_wider_band_connects_before_planning(self):
         self.airborne('traverse')
         self.m.planner = helpers.CompetitionMission.make_planner(self.m, self.m.cfg['navigation'])
         self.assertAlmostEqual(self.m.planner.safety_margin, .10)
         self.m.on_pose(waypoint(-.19, -1.06, 1.4, 0, 'map', self.now))
+        self.m.tick(None)
+        self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'recover_clearance'))
+        self.m.path_pub.publish.assert_not_called()
+        self.advance(100.1)
+        self.m.on_pose(waypoint(-.19, -1.25, 1.4, 0, 'map', self.now))
         self.m.tick(None)
         self.assertEqual((self.m.state, self.m.phase), ('CARPET', 'to_start'))
         self.m.path_pub.publish.assert_called_once()

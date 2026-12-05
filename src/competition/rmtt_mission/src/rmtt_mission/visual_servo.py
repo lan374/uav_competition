@@ -234,10 +234,19 @@ def validate_competition_settings(settings):
     v, f, c = (settings[k] for k in ('visual_servo', 'flight', 'crossing'))
     positive(v, ('control_rate_hz', 'detection_rate_hz', 'height_gain', 'image_timeout_s',
                  'bearing_tolerance_rad', 'alignment_settle_s', 'lateral_gain',
-                 'max_lateral_command', 'yaw_gain', 'yaw_tolerance_rad', 'search_yaw_command'))
+                 'max_lateral_command', 'yaw_gain', 'yaw_tolerance_rad', 'search_yaw_command',
+                 'search_lateral_command', 'search_leg_s'))
+    if v['search_lateral_command'] > v['max_lateral_command']:
+        raise ValueError('search_lateral_command exceeds max_lateral_command')
     positive(f, ('fixed_height_m', 'takeoff_wait_s', 'landed_tof_threshold_m', 'landed_hold_s'))
     positive({'search_height_m': f.get('search_height_m', f['fixed_height_m'])}, ('search_height_m',))
     positive(c, ('forward_command', 'height_tolerance_m', 'descent_command'))
+    positive(settings['navigation']['safety'], ('pose_timeout_s', 'command_timeout_s'))
+    clearance = settings['navigation']['planner']['radar_clearance_m']
+    if isinstance(clearance, bool) or not isinstance(clearance, (int, float)) or not math.isfinite(clearance) or clearance < 0:
+        raise ValueError('navigation/planner/radar_clearance_m must be finite and nonnegative')
+    if not isinstance(settings['navigation']['controller'].get('planar', False), bool):
+        raise ValueError('navigation/controller/planar must be a boolean')
     positive(settings['takeoff'], ('height_tolerance_m', 'vertical_command_limit', 'height_gain',
                                    'stable_time_s', 'stable_height_span_m'))
     if isinstance(f['driver_forward_sign'], bool) or f['driver_forward_sign'] not in (-1, 1):

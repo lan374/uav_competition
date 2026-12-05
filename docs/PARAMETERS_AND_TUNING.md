@@ -1,3 +1,5 @@
+本分支为 A 版，默认 `gate.use_yaw=true`。起始 yaw 策略与两个新增平移搜索参数见 [对照测试](YAW_BRANCH_TESTS.md)。
+
 # 实机策略与现场调参
 
 配置入口：`config/mission.yaml`。参数按实际调试动作分组，落地后重启 PROGRAM 生效。
@@ -20,7 +22,9 @@
 | 到终点后的动作 | `carpet_navigation.land_at_finish` |
 | 导航贴合程度与响应 | `navigation.controller.lookahead_m`、`proportional_gain.horizontal` |
 | 全流程速度限幅 | `navigation.controller.command_limit` 下的 `linear_xy`、`linear_z`、`angular_z` |
-| 导航到点条件 | `navigation.controller.arrival_tolerance` 下的水平、高度、航向容差与确认时间 |
+| 导航平面策略 | `navigation.controller.planar=true`：升降零指令，到点不要求高度/yaw |
+| 定位/指令暂停条件 | `navigation.safety.pose_timeout_s=0.8`、`command_timeout_s=0.8`；恢复后继续 |
+| 导航到点条件 | `navigation.controller.arrival_tolerance.horizontal_position_m=0.15`、`settle_time_s=0.20` |
 
 默认 `enable_tracking=false`，沿用原示例每帧选最大圆；设 true 才启用帧间关联。
 两种模式都使用当前图像的霍夫圆结果；漏检时不生成预测测量。
@@ -66,3 +70,24 @@
 详细方案、示例对应关系和启动方式见 [两阶段任务](TWO_STAGE_MISSION.md)。
 
 水平对准恢复此前已能穿环的条件：`bearing_tolerance_rad=0.03`（约 1.7°），`alignment_settle_s=0.35` 秒；原示例检测方法、降高后不再看环的策略不变。穿环高度保留当前现场配置 1.4 米。
+
+## 导航衔接分支
+
+当前 `codex/navigation-handoff` 从主分支建立，未合并 A/B 的 yaw 搜索实验。
+参考示例，导航只做平面控制并保持接管航向，输出零升降指令；0.15 米到点容差小于裁判的 0.35 米。
+不再要求高度、yaw 同时达到精度，也不设置导航总时长后取消任务的门槛。
+无新定位时不进入第二阶段；新定位到达即结束直穿，即使需要等规划也不会恢复盲目前进。
+路径/定位接收顺序、短暂断流或单次规划失败均只暂停并保留目标，不自动降落。
+规划使用 0.75 米膨胀半径，判定是否进入雷达区使用地图原始半径 0.50 米（严格小于，和裁判一致）。
+原始圈外但膨胀带内会向外接回路线；实际进入雷达区则固定切换为直飞终点、到点降落。
+直飞回退不受 `land_at_finish=false`（显式测试配置） 影响；复用现有速度、水平到点容差和确认时间，不新增调参项。
+`planar=false` 保留旧三维路径控制兼容性；默认启用的平面模式无需高度或 yaw 到点阈值。
+
+正常任务默认 `carpet_navigation.land_at_finish=true`，到终点后执行降落；需要悬停测试时才改为 false。
+
+雷达额外绕行余量为 `navigation.planner.radar_clearance_m=0.15` 米，
+有效规划半径=裁判0.50+机体0.10+雷达余量0.15=0.75米。
+此参数只影响雷达绕行；A*栅格、路径简化、跟踪捷径、膨胀带恢复和俯视地图共用此值，
+不扩大地图边界的机体余量，也不改变裁判判定。设为0可恢复原0.60米规划范围。
+本轮保留现场已有调参：高度稳定波动0.10米、霍夫阈值40、水平对准容差0.05弧度、
+前进请求0.7（仍受水平总上限0.15限制）、导航到点容差0.30米。

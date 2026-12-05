@@ -20,8 +20,9 @@ catkin_install_python(
   PROGRAMS
     scripts/competition_node.py
     scripts/console_monitor.py
+    scripts/map_debug_node.py
     scripts/mission_node.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
-install(DIRECTORY config launch DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
+install(DIRECTORY config launch web DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})

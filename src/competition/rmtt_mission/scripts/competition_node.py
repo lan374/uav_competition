@@ -18,9 +18,10 @@ from std_srvs.srv import Trigger, TriggerResponse
 from tf.transformations import quaternion_matrix, euler_from_quaternion
 
 from rmtt_mission.configuration import resolve_settings, perception_settings
+from rmtt_mission.heading_search import HeadingSearch
 from rmtt_mission.visual_servo import VisualServo, clip, wrap, validate_competition_settings
 from rmtt_perception.image_ring import RingImageDetector
-from rmtt_navigation.geometry import fresh, pose_values, waypoint
+from rmtt_navigation.geometry import fresh, pose_values, waypoint, point_segment_distance
 from rmtt_navigation.planner import Planner
 from rmtt_navigation.msg import RoutePath, NavigationCommand, NavigationStatus
 
@@ -237,7 +238,7 @@ class CompetitionMission:
         planner = navigation['planner']
         return Planner([bounds[k] for k in ('x_min_m', 'x_max_m', 'y_min_m', 'y_max_m')],
                        self.cfg['map']['grid_resolution_m'],
-                       [{'x': p['x_m'], 'y': p['y_m'], 'radius': p['radius_m']} for p in self.cfg['map']['obstacles']],
+                       [{'x': p['x_m'], 'y': p['y_m'], 'radius': p['radius_m'] + planner['radar_clearance_m']} for p in self.cfg['map']['obstacles']],
                        self.flight['vehicle_radius_m'] + self.flight['safety_clearance_m'],
                        algorithm=planner['algorithm'], python_robotics_root=planner['python_robotics_root'],
                        allow_diagonal_motion=planner['allow_diagonal_motion'])
@@ -249,6 +250,8 @@ class CompetitionMission:
             raise ValueError('Mission already started; restart the program on the ground to reset')
         if not self.fresh_range(now):
             raise ValueError('Waiting for bottom ToF for fixed-height flight')
+        if self.servo.use_yaw and not self.fresh_imu(now):
+            raise ValueError('Initial-heading crossing requires a fresh IMU before takeoff')
         if not fresh(self.image_stamp, now, self.visual['image_timeout_s']):
             raise ValueError('Waiting for a current camera image')
         if min(pub.get_num_connections() for pub in (self.velocity_pub, self.takeoff_pub, self.land_pub)) == 0:
@@ -264,6 +267,7 @@ class CompetitionMission:
                     self.validate_start(now)
                     self.initial_yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else 0.0
                 self.servo.reset()
+                self.heading_search = HeadingSearch(self.visual)
                 self.cancel_navigation()
                 self.flight_owned = True
                 self.seen_ring = False
@@ -340,6 +344,11 @@ class CompetitionMission:
         direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
         return direction * self.visual['search_yaw_command']
 
+    def heading_search_state(self):
+        if not hasattr(self, 'heading_search'):
+            self.heading_search = HeadingSearch(self.visual)
+        return self.heading_search
+
     def ring_loss_reason(self, now):
         if not fresh(self.image_stamp, now, self.visual['image_timeout_s']):
             return 'Processed image unavailable/stale: ' + (self.image_reason or 'check camera timestamps and processing latency')
@@ -391,25 +400,57 @@ class CompetitionMission:
         return True
 
     def start_carpet_navigation(self, now):
-        # Keep the accepted pose unchanged while validating and planning a route.
         with self.sensor_lock:
             if not self.update_carpet_pose(now):
                 return False
-            p, _ = pose_values(self.pose)
-            if not self.planner.clear(p[:2], p[:2]):
+            # Receiving the new pose ends forward crossing even if planning
+            # needs to wait. A map/route issue must not trigger landing here.
+            self.carpet_goal_phase = 'to_start'
+            self.route_retry_at = now
+            self.stage_since = now
+            self.transition('CARPET', 'plan', now)
+            self.prepare_carpet_route(now)
+            return True
+
+    def prepare_carpet_route(self, now):
+        """Keep the destination while waiting for a usable pose or route."""
+        if now < getattr(self, 'route_retry_at', now):
+            return
+        target_phase = getattr(self, 'carpet_goal_phase', 'to_start')
+        target = self.carpet['goal_xy_m'] if target_phase == 'to_goal' else self.carpet['start_xy_m']
+        p, _ = pose_values(self.pose)
+        try:
+            if self.in_radar(p[:2]):
+                self.begin_radar_return(now)
+                return
+            if not self.planner.obstacle_clear(p[:2], p[:2]):
+                self.cancel_navigation()
+                self.transition('CARPET', 'recover_clearance', now)
+                self.reason = 'Returning outside planning inflation; not inside judge radar zone'
+                return
+            if not self.planner.inside(p[:2], self.planner.resolution):
                 self.entry_xy = self.planner.entry_point(p[:2])
                 self.cancel_navigation()
-                self.stage_since = now
                 self.transition('CARPET', 'enter_map', now)
                 rospy.loginfo('Carpet entry: pose=(%.3f, %.3f), entry=(%.3f, %.3f)',
                               p[0], p[1], self.entry_xy[0], self.entry_xy[1])
-                return True
-            rospy.loginfo('Carpet handoff: pose=(%.3f, %.3f); routing to start', p[0], p[1])
-            self.send_route(self.carpet['start_xy_m'], now)
-            if self.state == 'RING':
-                self.stage_since = now
-            self.transition('CARPET', 'to_start', now)
-            return True
+                return
+            self.send_route(target, now)
+            self.transition('CARPET', target_phase, now)
+            self.reason = 'Following route to carpet ' + ('goal' if target_phase == 'to_goal' else 'start')
+        except ValueError as exc:
+            # Retry at the existing command timeout interval, not every 20 Hz tick.
+            self.route_retry_at = now + rospy.Duration(self.validation['navigation_timeout_s'])
+            self.transition('CARPET', 'plan', now)
+            self.reason = 'Waiting to plan carpet route: ' + str(exc)
+            rospy.logwarn_throttle(1.0, self.reason)
+
+    def crossing_velocity(self, now, yaw):
+        # Resolve the committed heading into the current body frame. Holding
+        # yaw alone leaves the forward velocity rotating with the aircraft.
+        error = wrap(self.commit_yaw - yaw) if self.fresh_imu(now) else 0.0
+        speed = self.crossing['forward_command']
+        return speed * math.cos(error), speed * math.sin(error)
 
     def _ring_step(self, now):
         """Manual workflow: reach height, center horizontally, then fly through."""
@@ -421,10 +462,16 @@ class CompetitionMission:
                 self.transition('RING', 'height', now)
             return None
         if not self.fresh_range(now):
+            if self.servo.use_yaw:
+                self.heading_search_state().pause()
             self.reason = 'Waiting for bottom ToF; holding position'
             return result
+        if self.servo.use_yaw and not self.fresh_imu(now):
+            self.heading_search_state().pause()
+            self.reason = 'Waiting for IMU to hold initial heading'
+            return result
         # Use ToF to reach the search/crossing height. Once lowering is finished,
-        # send zero vertical RC during the timed pass; do not climb back on ToF error.
+        # send zero vertical RC during the pass; do not climb back on ToF error.
         if self.phase != 'traverse':
             result.linear.z = self.height_command()
         yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else self.initial_yaw
@@ -475,14 +522,14 @@ class CompetitionMission:
                     self.stable_poses, self.previous_pose, self.last_pose_stamp = 0, None, None
                     self.transition('RING', 'traverse', now)
                 result.linear.z = 0.0
-                result.linear.x = self.crossing['forward_command']
+                result.linear.x, result.linear.y = self.crossing_velocity(now, yaw)
             return result
         if self.phase == 'traverse':
             if self.start_carpet_navigation(now):
                 return result
             # The ring naturally leaves the field of view while passing through it.
             # Do not require another circle, track ID, roundness vote or blind budget.
-            result.linear.x = self.crossing['forward_command']
+            result.linear.x, result.linear.y = self.crossing_velocity(now, yaw)
             self.using_blind = True
             self.reason = 'Flying forward until a new carpet pose arrives'
             if self.fresh_imu(now):
@@ -495,7 +542,17 @@ class CompetitionMission:
             self.phase = 'search'
             self.reason = self.ring_loss_reason(now)
             if self.servo.use_yaw and self.fresh_imu(now):
-                result.angular.z = self.search_yaw_command(yaw)
+                reference = wrap(self.initial_yaw + self.servo.fixed_yaw)
+                x, y, rotate = self.heading_search_state().command(now.to_sec(), yaw, reference)
+                result.linear.x, result.linear.y = x, y
+                if rotate:
+                    direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
+                    result.angular.z = direction * self.visual['search_yaw_command']
+                    self.reason = 'Rotating to find ring before initial-heading alignment'
+                else:
+                    result.angular.z = clip(self.visual['yaw_gain'] * wrap(reference - yaw),
+                                            min(self.visual['max_yaw_command'], self.limits['angular_z']))
+                    self.reason = 'Holding initial heading; sweeping left/right for ring'
             elif not self.servo.use_yaw:
                 direction = -1.0 if self.visual['search_yaw_direction'] == 'cw' else 1.0
                 result.angular.z = direction * self.visual['search_yaw_command']
@@ -503,29 +560,45 @@ class CompetitionMission:
         self.seen_ring, self.last_seen = True, rospy.Time.from_sec(observation['stamp'])
         self.phase = 'align'
         bearing = observation['bearing']
-        # Camera right/down/forward has already become body forward/left/up.
-        # Hold heading and translate left/right; never chase image y with altitude.
-        result.linear.y = clip(self.visual['lateral_gain'] * math.tan(bearing),
-                               self.visual['max_lateral_command'])
+        if self.servo.use_yaw:
+            self.heading_search_state().observe(bearing, yaw, self.initial_yaw + self.servo.fixed_yaw)
+        # The observation is in the live body frame. In initial-yaw mode,
+        # project its ray onto reference left/right, then rotate the requested
+        # lateral velocity back to the body frame while yaw is being restored.
         heading_error = wrap(self.initial_yaw + self.servo.fixed_yaw - yaw)
+        reference_bearing = wrap(bearing - heading_error)
+        if self.servo.use_yaw:
+            lateral = clip(self.visual['lateral_gain'] * math.sin(reference_bearing),
+                           self.visual['max_lateral_command'])
+            result.linear.x = -math.sin(heading_error) * lateral
+            result.linear.y = math.cos(heading_error) * lateral
+        else:
+            result.linear.y = clip(self.visual['lateral_gain'] * math.tan(bearing),
+                                   self.visual['max_lateral_command'])
         if self.servo.use_yaw and self.fresh_imu(now):
-            result.angular.z = clip(self.visual['yaw_gain'] * heading_error, self.limits['angular_z'])
+            result.angular.z = clip(self.visual['yaw_gain'] * heading_error,
+                                    min(self.visual['max_yaw_command'], self.limits['angular_z']))
         aligned = abs(bearing) <= self.visual['bearing_tolerance_rad']
         if self.servo.use_yaw:
             aligned = aligned and self.fresh_imu(now) and abs(heading_error) <= self.visual['yaw_tolerance_rad']
         self.reason = 'Horizontal alignment: bearing=%+.1f deg' % math.degrees(bearing)
+        if self.servo.use_yaw:
+            self.reason += ', reference bearing=%+.1f deg, initial-heading error=%+.1f deg' % (
+                math.degrees(reference_bearing), math.degrees(heading_error))
         if aligned:
-            result.linear.y = 0.0
+            result.linear.x = result.linear.y = 0.0
             if getattr(self, 'aligned_since', None) is None:
                 self.aligned_since = now
             if (now - self.aligned_since).to_sec() >= self.visual['alignment_settle_s']:
-                self.commit_yaw = yaw
+                self.commit_yaw = wrap(self.initial_yaw + self.servo.fixed_yaw) if self.servo.use_yaw else yaw
                 rospy.loginfo('Ring aligned: bearing=%+.3f rad, yaw=%+.3f rad; lowering in place',
                               bearing, yaw)
                 self.transition('RING', 'descend', now)
                 result.linear.z = self.height_command()
         else:
             self.aligned_since = None
+        rospy.loginfo_throttle(1.0, self.reason + ', body_xy=(%+.3f, %+.3f)' % (
+            result.linear.x, result.linear.y))
         return result
 
     def send_route(self, target, now):
@@ -541,27 +614,113 @@ class CompetitionMission:
         self.route_sent, self.nav_active, self.command = now, True, None
         self.path_pub.publish(RoutePath(route_id=self.route, path=path))
 
+    def in_radar(self, xy):
+        # Match score.py exactly: strict horizontal distance, no body inflation.
+        return any(np.linalg.norm(np.asarray(xy) - [o['x_m'], o['y_m']]) < o['radius_m']
+                   for o in self.cfg['map']['obstacles'])
+
+    def begin_radar_return(self, now):
+        self.cancel_navigation()
+        self.return_yaw = pose_values(self.pose)[1]
+        self.return_arrival_stamp = self.return_last_stamp = None
+        self.transition('CARPET', 'radar_return', now)
+        self.reason = 'Entered judge radar zone; flying directly to landing goal'
+        rospy.logwarn_throttle(1.0, self.reason)
+
+    def horizontal_command(self, target, yaw_target):
+        p, yaw = pose_values(self.pose)
+        controller = self.cfg['navigation']['controller']
+        velocity = controller['proportional_gain']['horizontal'] * (np.asarray(target) - p[:2])
+        velocity *= min(1.0, self.limits['linear_xy'] / max(np.linalg.norm(velocity), 1e-9))
+        command = Twist()
+        command.linear.x = float(math.cos(yaw) * velocity[0] + math.sin(yaw) * velocity[1])
+        command.linear.y = float(-math.sin(yaw) * velocity[0] + math.cos(yaw) * velocity[1])
+        command.angular.z = clip(controller['proportional_gain']['yaw'] * wrap(yaw_target - yaw),
+                                 self.limits['angular_z'])
+        return command
+
+    def radar_return_step(self, now):
+        p, _ = pose_values(self.pose)
+        tolerance = self.cfg['navigation']['controller']['arrival_tolerance']
+        if np.linalg.norm(p[:2] - self.carpet['goal_xy_m']) <= tolerance['horizontal_position_m']:
+            stamp = self.pose.header.stamp
+            if (self.return_last_stamp is not None and
+                    (stamp - self.return_last_stamp).to_sec() > self.validation['pose_timeout_s']):
+                self.return_arrival_stamp = None
+            self.return_last_stamp = stamp
+            self.return_arrival_stamp = self.return_arrival_stamp or stamp
+            if (stamp - self.return_arrival_stamp).to_sec() >= tolerance['settle_time_s']:
+                self.land(now, 'Radar fallback reached landing goal')
+            return Twist()
+        self.return_arrival_stamp = self.return_last_stamp = None
+        return self.horizontal_command(self.carpet['goal_xy_m'], self.return_yaw)
+
+    def recover_clearance_step(self, now):
+        p, yaw = pose_values(self.pose)
+        if self.planner.obstacle_clear(p[:2], p[:2]):
+            self.route_retry_at = now
+            self.transition('CARPET', 'plan', now)
+            self.prepare_carpet_route(now)
+            return Twist()
+        # Only the planning inflation is relaxed for this short connection.
+        # Candidate connections still stay outside every judge radar disk.
+        obstacles = self.cfg['map']['obstacles']
+        candidates = []
+        for o in obstacles:
+            center = np.array([o['x_m'], o['y_m']])
+            radius = (o['radius_m'] + self.planner.safety_margin
+                      + self.cfg['navigation']['planner']['radar_clearance_m'])
+            if np.linalg.norm(p[:2] - center) > radius:
+                continue
+            bearing = math.atan2(p[1] - center[1], p[0] - center[0])
+            for angle in bearing + np.linspace(-math.pi, math.pi, 33):
+                q = center + (radius + self.planner.resolution) * np.array([math.cos(angle), math.sin(angle)])
+                if self.planner.clear(q, q) and all(
+                        point_segment_distance([other['x_m'], other['y_m']], p[:2], q) >= other['radius_m']
+                        for other in obstacles):
+                    candidates.append(q)
+        if not candidates:
+            self.reason = 'Waiting for a connection outside judge radar disks'
+            return Twist()
+        target = min(candidates, key=lambda q: np.linalg.norm(q - p[:2]))
+        self.reason = 'Recovering planning clearance; judge radar zone not entered'
+        return self.horizontal_command(target, yaw)
+
     def carpet_step(self, now):
         result = Twist()
-        if (now - self.stage_since).to_sec() > self.carpet['stage_timeout_s']:
-            raise ValueError('Carpet navigation stage timed out')
-        if self.phase == 'acquire_pose':
-            # Continue zero vertical RC after the timed pass while waiting for pose.
-            if (now - self.phase_since).to_sec() > self.carpet['localization_timeout_s']:
-                raise ValueError('No fresh carpet localization after crossing')
-            self.start_carpet_navigation(now)
-            return result
         if not self.fresh_pose(now):
-            raise ValueError('Carpet pose expired; navigation stopped')
+            self.return_arrival_stamp = self.return_last_stamp = None
+            self.reason = 'Waiting for carpet pose; route retained'
+            return result
         p, yaw = pose_values(self.pose)
+        if self.phase != 'radar_return' and self.in_radar(p[:2]):
+            self.begin_radar_return(now)
+        if self.phase == 'radar_return':
+            return self.radar_return_step(now)
+        if self.phase == 'recover_clearance':
+            return self.recover_clearance_step(now)
+        if self.phase == 'plan':
+            self.prepare_carpet_route(now)
+            return result
+        if not self.planner.obstacle_clear(p[:2], p[:2]):
+            self.carpet_goal_phase = self.phase if self.phase in ('to_start', 'to_goal') else getattr(self, 'carpet_goal_phase', 'to_start')
+            self.cancel_navigation()
+            self.transition('CARPET', 'recover_clearance', now)
+            return self.recover_clearance_step(now)
+        if self.phase != 'enter_map' and not self.planner.inside(p[:2], self.planner.resolution):
+            self.carpet_goal_phase = self.phase
+            self.cancel_navigation()
+            self.transition('CARPET', 'plan', now)
+            self.prepare_carpet_route(now)
+            return result
         if self.phase == 'enter_map':
-            if (self.planner.clear(p[:2], p[:2])
-                    and self.planner.inside(p[:2], self.planner.resolution)):
-                self.send_route(self.carpet['start_xy_m'], now)
-                self.transition('CARPET', 'to_start', now)
+            if self.planner.inside(p[:2], self.planner.resolution):
+                self.prepare_carpet_route(now)
                 return result
             if not self.planner.obstacle_clear(p[:2], self.entry_xy):
-                raise ValueError('Carpet entry segment intersects an obstacle at ' + str(p[:2]))
+                self.transition('CARPET', 'plan', now)
+                self.prepare_carpet_route(now)
+                return result
             gain = self.cfg['navigation']['controller']['proportional_gain']['horizontal']
             velocity = gain * (np.asarray(self.entry_xy) - p[:2])
             speed = np.linalg.norm(velocity)
@@ -573,32 +732,33 @@ class CompetitionMission:
                 p[0], p[1], self.entry_xy[0], self.entry_xy[1])
             rospy.loginfo_throttle(1.0, self.reason)
             return result
-        if not self.planner.clear(p[:2], p[:2]):
-            raise ValueError('Measured carpet position violates a map or radar exclusion boundary')
-        if (self.nav is None or not fresh(self.nav.header.stamp, now, self.validation['navigation_timeout_s'])):
-            raise ValueError('Navigation heartbeat expired')
-        if (now - self.route_sent).to_sec() <= self.validation['navigation_timeout_s'] and (
-                self.nav.route_id != self.route or self.command is None or self.command.route_id != self.route):
+        if (self.nav is None or not fresh(self.nav.header.stamp, now, self.validation['navigation_timeout_s'])
+                or self.nav.route_id != self.route):
+            self.reason = 'Waiting for navigation route acknowledgement; route retained'
             return result
-        if self.nav.route_id == self.route and self.nav.status == 'replan':
-            self.send_route(self.carpet['start_xy_m'] if self.phase == 'to_start' else self.carpet['goal_xy_m'], now)
-            self.reason = 'Replanning from the current safe carpet position'
+        if self.nav.status in ('replan', 'rejected', 'path_deviation'):
+            self.carpet_goal_phase = self.phase
+            self.prepare_carpet_route(now)
             return result
-        if self.nav.route_id != self.route or self.nav.status not in ('active', 'recovering', 'reached'):
-            raise ValueError('Navigation failed or route not acknowledged: ' + self.nav.status)
-        if (self.command is None or self.command.route_id != self.route
-                or not fresh(self.command.header.stamp, now, self.validation['navigation_timeout_s'])):
-            raise ValueError('Navigation command stream expired')
+        if self.nav.status in ('waiting_pose', 'pose_lost', 'idle'):
+            self.reason = 'Waiting for navigation pose; route retained'
+            return result
         if self.nav.status == 'reached':
             if self.phase == 'to_start':
-                self.send_route(self.carpet['goal_xy_m'], now)
-                self.transition('CARPET', 'to_goal', now)
+                self.carpet_goal_phase = 'to_goal'
+                self.transition('CARPET', 'plan', now)
+                self.prepare_carpet_route(now)
             else:
                 self.cancel_navigation()
                 if self.carpet['land_at_finish']:
                     self.land(now, 'Carpet goal reached; landing requested')
                 else:
                     self.transition('COMPLETE', 'hold', now)
+            return result
+        if (self.nav.status not in ('active', 'recovering') or self.command is None
+                or self.command.route_id != self.route
+                or not fresh(self.command.header.stamp, now, self.validation['navigation_timeout_s'])):
+            self.reason = 'Waiting for current navigation command; route retained'
             return result
         return copy.deepcopy(self.command.twist)
 
@@ -618,10 +778,16 @@ class CompetitionMission:
             driver_command.angular.z = command.angular.z
             self.velocity_pub.publish(driver_command)
             if self.state == 'RING' and self.phase in ('descend', 'traverse'):
-                rospy.loginfo_throttle(1.0, 'Crossing: phase=%s target=%.2f m ToF=%.2f m driver_x=%+.3f driver_z=%+.3f',
-                                       self.phase, self.flight['fixed_height_m'],
-                                       self.range.range if self.range is not None else float('nan'),
-                                       driver_command.linear.x, driver_command.linear.z)
+                yaw = self.attitude(self.imu)[2] if self.fresh_imu(now) else float('nan')
+                reference = getattr(self, 'commit_yaw', float('nan'))
+                rospy.loginfo_throttle(1.0,
+                    'Crossing: phase=%s target=%.2f m ToF=%.2f m '
+                    'driver_x=%+.3f driver_y=%+.3f driver_z=%+.3f '
+                    'reference_yaw=%+.3f yaw=%+.3f yaw_error=%+.3f yaw_command=%+.3f',
+                    self.phase, self.flight['fixed_height_m'],
+                    self.range.range if self.range is not None else float('nan'),
+                    driver_command.linear.x, driver_command.linear.y, driver_command.linear.z,
+                    reference, yaw, wrap(reference - yaw), driver_command.angular.z)
             elif self.state == 'CARPET':
                 rospy.loginfo_throttle(1.0,
                     'Carpet command: phase=%s driver_xyz=(%+.3f, %+.3f, %+.3f) ToF=%.2f m',
@@ -663,7 +829,7 @@ class CompetitionMission:
                     command.angular.z = clip(command.angular.z, self.limits['angular_z'])
             except (ValueError, KeyError, TypeError) as exc:
                 rospy.logerr('Mission stopped: %s', exc)
-                if self.state == 'RING' or (self.state == 'CARPET' and self.phase == 'acquire_pose'):
+                if self.state == 'RING':
                     self.land(now, str(exc))
                     command = None
                 else:

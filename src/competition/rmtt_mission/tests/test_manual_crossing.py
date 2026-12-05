@@ -128,7 +128,7 @@ class ManualVisionTest(unittest.TestCase):
         circles = np.array([[[100, 100, 30], [200, 120, 60]]], np.float32)
         with patch('rmtt_perception.image_ring.cv2.HoughCircles', return_value=circles) as hough:
             found, _ = detector.detect(np.zeros((720, 960), np.uint8), 1)
-        self.assertEqual(hough.call_args.kwargs['param2'], 50)
+        self.assertEqual(hough.call_args.kwargs['param2'], helpers.load('rmtt_mission/config/mission.yaml')['detection']['hough_threshold'])
         self.assertAlmostEqual(found['u'], 200 / .375, places=3)
         self.assertAlmostEqual(found['diameter_px'], 120 / .375, places=3)
         self.assertNotIn('circle_confidence', found)

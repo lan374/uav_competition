@@ -28,6 +28,7 @@ STATE_NAMES = {
 }
 
 PHASE_NAMES = {
+    'plan': 'Waiting for a usable carpet route; destination retained',
     'takeoff_wait': 'Driver takeoff',
     'search': 'Searching for ring',
     'confirm_ring': 'Confirming consecutive ring images',

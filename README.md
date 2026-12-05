@@ -4,7 +4,18 @@
 它本身就是一个 catkin 工作空间。只需在本目录构建，不需要加载旧的两个工作空间。
 原目录完整保留。本次是源码归类和路径迁移，不调整地图、飞行参数或算法行为。
 
+当前 yaw 对照分支的控制差异与切换方法见 [起始 yaw 穿环测试](docs/YAW_BRANCH_TESTS.md)。本分支为 A：旋转找环后回正并横移。
+
+已合入 `codex/navigation-handoff`：导航默认采用平面控制，定位/指令中断时暂停并保留目标，恢复后继续；
+路线顺序仍为穿环后进入定位毯、到比赛起点、绕雷达到终点。配置见 `navigation` 分组。
+雷达判定按裁判半径 0.50 米；规划按 0.75 米绕行。只进入膨胀带时向外接回路线，
+实际进入雷达区后直飞终点并降落，详见 [任务流程](docs/TWO_STAGE_MISSION.md)。
+
 ## 从哪里开始
+
+- **独立裁判节点（本次提供的原版 score.py）**：[docs/REFEREE.md](docs/REFEREE.md)。单独终端运行 `./scripts/start_uav_referee.sh`。
+
+- **只读俯视地图与日志回放**：[docs/MAP_DEBUG.md](docs/MAP_DEBUG.md)。实时入口 `./scripts/open_uav_map.sh`，不改变飞行主控。
 
 - **实机策略与调参配置**：[config/mission.yaml](config/mission.yaml)。这是指向包内配置的相对链接，没有第二份副本。
 - **算法流程、方案与示例对应关系**：[docs/TWO_STAGE_MISSION.md](docs/TWO_STAGE_MISSION.md)。

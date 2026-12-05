@@ -11,7 +11,7 @@ DEFAULT_SETTINGS = competition_settings({'system': {'site_configured': True},
             'landed_tof_threshold_m': 0.35,
             'landed_hold_s': 1.0,
             'search_height_m': 1.7},
- 'gate': {'use_yaw': False, 'fixed_yaw_rad': 0.0, 'inner_radius_m': 0.4, 'outer_radius_m': 0.5},
+ 'gate': {'use_yaw': True, 'fixed_yaw_rad': 0.0, 'inner_radius_m': 0.4, 'outer_radius_m': 0.5},
  'validation': {'pose_timeout_s': 0.4,
                 'tof_timeout_s': 0.5,
                 'navigation_timeout_s': 0.4,
@@ -40,6 +40,8 @@ DEFAULT_SETTINGS = competition_settings({'system': {'site_configured': True},
                   'max_yaw_command': 0.25,
                   'max_lateral_command': 0.1,
                   'search_yaw_command': 0.3,
+                  'search_lateral_command': 0.08,
+                  'search_leg_s': 2.0,
                   'search_yaw_direction': 'ccw',
                   'probe_command': 0.06,
                   'probe_duration_s': 0.4,
@@ -105,6 +107,10 @@ DEFAULT_SETTINGS = competition_settings({'system': {'site_configured': True},
 def resolve_settings(settings):
     result = merge(DEFAULT_SETTINGS, settings)
     result['navigation'] = navigation_settings(result['navigation'], result['frames']['map_frame'])
+    # Mission and follower use the same visible timeout settings.
+    safety = result['navigation']['safety']
+    result['validation']['pose_timeout_s'] = safety['pose_timeout_s']
+    result['validation']['navigation_timeout_s'] = safety['command_timeout_s']
     return result
 
 
