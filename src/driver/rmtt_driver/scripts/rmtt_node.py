@@ -17,7 +17,15 @@
 # ROS
 import rospy
 
-from rmtt_core import RoboMasterTelloTalent
+from rmtt_core import RoboMasterTelloTalent as _RoboMasterTelloTalent
+
+
+class RoboMasterTelloTalent(_RoboMasterTelloTalent):
+    def _led_cb(self, msg):
+        # ColorRGBA channels arrive as floats. The Tello EXT command expects
+        # integer 0..255 channels; the binary core forwards them unchanged.
+        self.led.set_led(int(msg.r), int(msg.g), int(msg.b))
+
 
 if __name__ == '__main__':
     robomaster_node_name = rospy.get_name()
