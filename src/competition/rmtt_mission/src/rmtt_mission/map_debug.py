@@ -18,7 +18,7 @@ def map_settings(settings):
     b = settings['map']['bounds']
     margin = settings['flight']['vehicle_radius_m'] + settings['flight']['safety_clearance_m']
     return dict(bounds=[b[k] for k in ('x_min_m', 'x_max_m', 'y_min_m', 'y_max_m')],
-                start=settings['carpet_navigation']['start_xy_m'],
+                start=settings['carpet_navigation']['start_xy_m'], via=settings['carpet_navigation']['via_xy_m'],
                 goal=settings['carpet_navigation']['goal_xy_m'], margin=margin,
                 radars=[dict(name=o['name'], x=o['x_m'], y=o['y_m'], radius=o['radius_m'],
                              planning_radius=o['radius_m'] + margin + settings['navigation']['planner']['radar_clearance_m']) for o in settings['map']['obstacles']])
@@ -102,6 +102,7 @@ def render_log_map(data, output):
     for label, point, marker, color, offset in (
         ('首次定位', data['first'][1:3], 'D', '#6d50a4', (-65, -40)),
         ('比赛起点', m['start'], 's', '#23836e', (-90, 24)),
+        ('右下途经点', m['via'], 's', '#c47d13', (-110, -30)),
         ('比赛终点', m['goal'], '*', '#23836e', (-15, 24))):
         ax.scatter(*point, marker=marker, s=80, color=color, zorder=6)
         ax.annotate('%s (%.2f, %.2f)' % (label, *point), point, xytext=offset, textcoords='offset points',

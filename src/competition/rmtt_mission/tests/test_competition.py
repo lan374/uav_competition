@@ -280,7 +280,7 @@ class MissionTest(unittest.TestCase):
         self.assertEqual(result.linear.x, self.m.crossing['forward_command'])
 
 
-    def test_navigation_visits_start_then_goal_and_stops(self):
+    def test_navigation_visits_start_via_then_goal_and_stops(self):
         m = self.m
         m.carpet['land_at_finish'] = False
         self.airborne()
@@ -298,7 +298,10 @@ class MissionTest(unittest.TestCase):
         m.route_sent = rospy.Time(98)
         m.send_route = Mock()
         m.carpet_step(self.now)
-        m.send_route.assert_called_once_with(m.carpet['goal_xy_m'], self.now)
+        m.send_route.assert_called_once_with(m.carpet['via_xy_m'], self.now)
+        self.assertEqual(m.phase, 'to_via')
+        m.carpet_step(self.now)
+        m.send_route.assert_called_with(m.carpet['goal_xy_m'], self.now)
         self.assertEqual(m.phase, 'to_goal')
         result = m.carpet_step(self.now)
         self.assertEqual(m.state, 'COMPLETE')

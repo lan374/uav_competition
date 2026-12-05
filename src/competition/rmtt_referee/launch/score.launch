@@ -1,7 +1,7 @@
 <launch>
   <!-- Deliberately independent: no driver, mission controller or automatic flight. -->
-  <arg name="show_console" default="true" />
-  <node pkg="rmtt_referee" type="score.py" name="score" output="log" />
+  <arg name="show_console" default="false" />
+  <node pkg="rmtt_referee" type="score.py" name="score" output="screen" />
   <node if="$(arg show_console)" pkg="rmtt_referee" type="score_console.py"
         name="score_console" output="screen" />
 </launch>

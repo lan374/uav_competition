@@ -139,6 +139,7 @@ class ManualMissionTest(unittest.TestCase):
         helpers.MissionTest.setUp(self)
         # These timed scenarios use a fixed fixture, independent of field tuning.
         self.m.flight['fixed_height_m'] = 1.5
+        self.m.flight['search_height_m'] = 1.7
         self.m.visual['alignment_settle_s'] = .35
         self.m.crossing['height_tolerance_m'] = .05
         self.m.crossing['forward_command'] = .14

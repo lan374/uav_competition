@@ -417,7 +417,7 @@ class CompetitionMission:
         if now < getattr(self, 'route_retry_at', now):
             return
         target_phase = getattr(self, 'carpet_goal_phase', 'to_start')
-        target = self.carpet['goal_xy_m'] if target_phase == 'to_goal' else self.carpet['start_xy_m']
+        target = self.carpet[{'to_start': 'start_xy_m', 'to_via': 'via_xy_m', 'to_goal': 'goal_xy_m'}[target_phase]]
         p, _ = pose_values(self.pose)
         try:
             if self.in_radar(p[:2]):
@@ -437,7 +437,7 @@ class CompetitionMission:
                 return
             self.send_route(target, now)
             self.transition('CARPET', target_phase, now)
-            self.reason = 'Following route to carpet ' + ('goal' if target_phase == 'to_goal' else 'start')
+            self.reason = 'Following route to carpet ' + target_phase[3:]
         except ValueError as exc:
             # Retry at the existing command timeout interval, not every 20 Hz tick.
             self.route_retry_at = now + rospy.Duration(self.validation['navigation_timeout_s'])
@@ -606,6 +606,9 @@ class CompetitionMission:
         self.cancel_navigation()
         self.velocity_pub.publish(Twist())
         points = self.planner.plan(position[:2], target)
+        rospy.loginfo('Carpet route: destination=%s start=(%.3f, %.3f) target=(%.3f, %.3f) points=%s',
+                      getattr(self, 'carpet_goal_phase', self.phase), position[0], position[1],
+                      target[0], target[1], points)
         self.route += 1
         path = Path()
         path.header.stamp, path.header.frame_id = now, self.cfg['frames']['map_frame']
@@ -703,7 +706,7 @@ class CompetitionMission:
             self.prepare_carpet_route(now)
             return result
         if not self.planner.obstacle_clear(p[:2], p[:2]):
-            self.carpet_goal_phase = self.phase if self.phase in ('to_start', 'to_goal') else getattr(self, 'carpet_goal_phase', 'to_start')
+            self.carpet_goal_phase = self.phase if self.phase in ('to_start', 'to_via', 'to_goal') else getattr(self, 'carpet_goal_phase', 'to_start')
             self.cancel_navigation()
             self.transition('CARPET', 'recover_clearance', now)
             return self.recover_clearance_step(now)
@@ -744,8 +747,8 @@ class CompetitionMission:
             self.reason = 'Waiting for navigation pose; route retained'
             return result
         if self.nav.status == 'reached':
-            if self.phase == 'to_start':
-                self.carpet_goal_phase = 'to_goal'
+            if self.phase in ('to_start', 'to_via'):
+                self.carpet_goal_phase = 'to_via' if self.phase == 'to_start' else 'to_goal'
                 self.transition('CARPET', 'plan', now)
                 self.prepare_carpet_route(now)
             else:

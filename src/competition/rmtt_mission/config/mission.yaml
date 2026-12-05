@@ -2,13 +2,13 @@
 # 高度与长度单位为米，角度单位为弧度；速度指令值不等于米/秒。
 
 flight:
-  search_height_m: 1.7       # 搜索、识别及水平对准高度
-  fixed_height_m: 1.4        # 对准后下降目标；直穿及平面导航升降指令为零
+  search_height_m: 1.8       # 搜索、识别及水平对准高度
+  fixed_height_m: 1.55       # 对准后下降目标；直穿及平面导航升降指令为零
   driver_forward_sign: 1    # 前后方向修正：-1 反向，1 标准方向（与示例前进一致）
   takeoff_wait_s: 3.0        # 起飞后等待驱动完成起飞，再接管速度
 
 takeoff:
-  height_tolerance_m: 0.15   # 搜索高度容差：目标 1.7 米，允许 1.55～1.85 米
+  height_tolerance_m: 0.15   # 搜索高度容差：目标 1.8 米，允许 1.65～1.95 米
   stable_time_s: 0.5         # 连续观察高度基本稳定的时间
   stable_height_span_m: 0.1 # 观察期间 ToF 的最大变化范围
   vertical_command_limit: 0.20  # 升高固定指令，同时作为升高指令上限
@@ -43,11 +43,12 @@ crossing:
 carpet_navigation:
   # 雷达判定按地图原始半径0.50米；规划独立增加绕行余量，无新增调参项。
   # 误入实际雷达区后固定直飞goal_xy_m并降落，不受下面正常完成策略影响。
+  via_xy_m: [1.20, -1.25] # 必经右下角；先到起点，再到此点，最后到终点
   land_at_finish: true     # 正常到终点降落；false仅用于明确需要悬停的测试
 
 navigation:
   planner:
-    radar_clearance_m: 0.15 # 仅雷达额外绕行余量：0.50+机体0.10+余量0.15=0.75米
+    radar_clearance_m: 0.0  # 规划半径0.50+机体0.10=0.60米；靠右下途经点绕行
   safety:
     pose_timeout_s: 0.8     # 定位有效期；超过后暂停，新定位到达即恢复，不取消路线
     command_timeout_s: 0.8  # 导航状态/指令有效期；超时输出零指令等待恢复

@@ -21,6 +21,7 @@ class Navigation:
             self.settings = navigation_settings(self.settings['navigation'], self.settings['frames']['map_frame'])
         self.cfg = self._normalize_settings(self.settings)
         self.map = raw.get('map')
+        self.via_xy = raw.get('carpet_navigation', {}).get('via_xy_m')
         self.radar_clearance = raw.get('navigation', {}).get('planner', {}).get('radar_clearance_m', 0.0)
         self.margin = (raw.get('flight', {}).get('vehicle_radius_m', 0.0) +
                        raw.get('flight', {}).get('safety_clearance_m', 0.0))
@@ -127,6 +128,15 @@ class Navigation:
             status.route_id, status.status, status.waypoint_index = self.route_id, self.status, self.index
             self.status_pub.publish(status)
 
+    def arrival_radius(self, target):
+        radius = self.cfg['position_tolerance']
+        if self.via_xy is not None and np.allclose(target[:2], self.via_xy, rtol=0, atol=1e-6):
+            # Mandatory corner: reuse lookahead instead of the looser finish
+            # tolerance. Each leg is a separate route, so it cannot be skipped.
+            if self.cfg['lookahead'] > 0:
+                radius = min(radius, self.cfg['lookahead'])
+        return radius
+
     def control(self, now, cmd):
         if self.cfg['lookahead'] > 0:
             return self.control_continuous(now, cmd)
@@ -136,7 +146,7 @@ class Navigation:
             self.status = 'path_deviation'
             return
         error, eyaw = target - p, wrap(target_yaw - yaw)
-        reached = (np.linalg.norm(error[:2]) <= self.cfg['position_tolerance'] and
+        reached = (np.linalg.norm(error[:2]) <= self.arrival_radius(target) and
                    (self.cfg['planar'] or (abs(error[2]) <= self.cfg['height_tolerance']
                                           and abs(eyaw) <= self.cfg['yaw_tolerance'])))
         if reached:
@@ -207,7 +217,7 @@ class Navigation:
             return
         final, final_yaw = pose_values(self.path.poses[-1])
         error, eyaw = final - p, wrap(final_yaw - yaw)
-        reached = (np.linalg.norm(error[:2]) <= self.cfg['position_tolerance'] and
+        reached = (np.linalg.norm(error[:2]) <= self.arrival_radius(final) and
                    (self.cfg['planar'] or (abs(error[2]) <= self.cfg['height_tolerance']
                                           and abs(eyaw) <= self.cfg['yaw_tolerance']))
                    and self.segment_clear(p[:2], final[:2]))
