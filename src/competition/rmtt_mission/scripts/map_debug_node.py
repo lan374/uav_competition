@@ -41,12 +41,13 @@ class LiveState:
             data = self.data
             previous = data['mission']
             state, phase = message.get('state', ''), message.get('phase', '')
-            changed = (state, phase) != (previous.get('state'), previous.get('phase'))
+            via_index = message.get('via_index', 0)
+            changed = (state, phase, via_index) != (previous.get('state'), previous.get('phase'), previous.get('via_index', 0))
             if changed and state == 'RING' and phase == 'takeoff_wait':
                 data['poses'].clear(); data['events'].clear()
                 data['first'], data['route'], data['entry'] = None, [], None
                 self.sample_stamp = None
-            data['mission'] = dict(state=state, phase=phase, reason=message.get('reason', ''))
+            data['mission'] = dict(state=state, phase=phase, via_index=via_index, reason=message.get('reason', ''))
             stamp = float(message.get('stamp', time.time()))
             entry = ENTRY.search(message.get('reason', ''))
             if entry:
@@ -55,7 +56,7 @@ class LiveState:
                     data['events'].append(dict(stamp=stamp, kind='entry', target=point, message='进入定位毯'))
                 data['entry'] = point
             if changed:
-                data['events'].append(dict(stamp=stamp, kind='transition', state=state, phase=phase,
+                data['events'].append(dict(stamp=stamp, kind='transition', state=state, phase=phase, via_index=via_index,
                                            message=state + '/' + phase))
                 if state == 'ABORTED':
                     data['events'].append(dict(stamp=stamp, kind='error', message=message.get('reason', '')))

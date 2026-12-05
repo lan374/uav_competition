@@ -41,7 +41,7 @@ PHASE_NAMES = {
     'acquire_pose': 'Waiting for stable carpet localization',
     'to_start': 'Navigating to route start',
     'enter_map': 'Entering carpet from localized position',
-    'to_via': 'Navigating to bottom-right waypoint',
+    'to_via': 'Navigating to current intermediate waypoint',
     'to_goal': 'Navigating to goal',
     'wait': 'Waiting',
     'height': 'Climb to search height',

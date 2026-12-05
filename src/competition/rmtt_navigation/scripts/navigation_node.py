@@ -21,7 +21,7 @@ class Navigation:
             self.settings = navigation_settings(self.settings['navigation'], self.settings['frames']['map_frame'])
         self.cfg = self._normalize_settings(self.settings)
         self.map = raw.get('map')
-        self.via_xy = raw.get('carpet_navigation', {}).get('via_xy_m')
+        self.via_points = raw.get('carpet_navigation', {}).get('via_points_xy_m', [])
         self.radar_clearance = raw.get('navigation', {}).get('planner', {}).get('radar_clearance_m', 0.0)
         self.margin = (raw.get('flight', {}).get('vehicle_radius_m', 0.0) +
                        raw.get('flight', {}).get('safety_clearance_m', 0.0))
@@ -130,7 +130,7 @@ class Navigation:
 
     def arrival_radius(self, target):
         radius = self.cfg['position_tolerance']
-        if self.via_xy is not None and np.allclose(target[:2], self.via_xy, rtol=0, atol=1e-6):
+        if any(np.allclose(target[:2], point, rtol=0, atol=1e-6) for point in self.via_points):
             # Mandatory corner: reuse lookahead instead of the looser finish
             # tolerance. Each leg is a separate route, so it cannot be skipped.
             if self.cfg['lookahead'] > 0:

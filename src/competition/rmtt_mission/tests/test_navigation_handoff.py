@@ -109,8 +109,10 @@ class MissionRecoveryTest(unittest.TestCase):
         from rmtt_navigation.geometry import point_segment_distance
         self.setup_route()
         planner = self.m.planner
-        via = self.m.carpet['via_xy_m']
-        route = planner.plan((-1.25, -1.25), via) + planner.plan(via, (1.25, 1.25))[1:]
+        points = [self.m.carpet['start_xy_m']] + self.m.carpet['via_points_xy_m'] + [self.m.carpet['goal_xy_m']]
+        route = [points[0]]
+        for a, b in zip(points, points[1:]):
+            route += planner.plan(a, b)[1:]
         fixture = nav_fixtures.ContinuousNavigationTest()
         fixture.setUp()
         follower = fixture.nav
@@ -123,7 +125,7 @@ class MissionRecoveryTest(unittest.TestCase):
         for a, b in zip(route, route[1:]):
             self.assertTrue(follower.segment_clear(a, b))
             for o in self.m.cfg['map']['obstacles']:
-                self.assertGreater(point_segment_distance([o['x_m'], o['y_m']], a, b), .79)
+                self.assertGreater(point_segment_distance([o['x_m'], o['y_m']], a, b), .70)
         self.assertFalse(follower.segment_clear((-.8, -1.), (.2, -1.)))
         self.assertFalse(self.m.in_radar([-.3, -1.1]))  # .65m is not judge entry.
 
@@ -177,13 +179,19 @@ class MissionRecoveryTest(unittest.TestCase):
         for stamp in (100.1, 100.21):
             deliver(-1.25, -1.25, stamp)
         self.assertEqual(self.m.phase, 'to_via')
-        # A loose finish radius must not allow an early turn at the corner.
-        vx, vy = self.m.carpet['via_xy_m']
-        for _ in range(3):
-            deliver(vx - .25, vy, self.now.to_sec() + .11)
-        self.assertEqual(self.m.phase, 'to_via')
-        for _ in range(3):
-            deliver(vx, vy, self.now.to_sec() + .11)
+        # Each independently published route must finish its current waypoint,
+        # never using the loose finish radius to advance either turn early.
+        for index, (vx, vy) in enumerate(self.m.carpet['via_points_xy_m']):
+            self.assertEqual(self.m.via_index, index)
+            self.assertEqual(self.m.phase, 'to_via')
+            target = nav.path.poses[-1].pose.position
+            self.assertEqual((target.x, target.y), (vx, vy))
+            for _ in range(3):
+                deliver(vx - .25, vy, self.now.to_sec() + .11)
+            self.assertEqual(self.m.phase, 'to_via')
+            self.assertEqual(self.m.via_index, index)
+            for _ in range(3):
+                deliver(vx, vy, self.now.to_sec() + .11)
         self.assertEqual(self.m.phase, 'to_goal')
         for goal in list(nav.path.poses):
             p = goal.pose.position
@@ -223,6 +231,7 @@ class MissionRecoveryTest(unittest.TestCase):
     def test_waypoint_destination_survives_map_reentry_and_planning_recovery(self):
         self.setup_route()
         self.m.phase = self.m.carpet_goal_phase = 'to_via'
+        self.m.via_index = 1
         self.advance(100.1, x=-1.6)
         self.m.carpet_step(self.now)
         self.assertEqual(self.m.phase, 'enter_map')
@@ -230,7 +239,7 @@ class MissionRecoveryTest(unittest.TestCase):
         self.advance(100.2, x=x, y=y)
         self.m.send_route = Mock()
         self.m.carpet_step(self.now)
-        self.m.send_route.assert_called_once_with(self.m.carpet['via_xy_m'], self.now)
+        self.m.send_route.assert_called_once_with(self.m.carpet['via_points_xy_m'][1], self.now)
         self.assertEqual(self.m.phase, 'to_via')
         self.advance(100.3, x=-.12, y=-1.)
         self.m.carpet_step(self.now)
@@ -239,7 +248,7 @@ class MissionRecoveryTest(unittest.TestCase):
         self.advance(100.4)
         self.m.carpet_step(self.now)
         self.assertEqual(self.m.phase, 'to_via')
-        self.m.send_route.assert_called_with(self.m.carpet['via_xy_m'], self.now)
+        self.m.send_route.assert_called_with(self.m.carpet['via_points_xy_m'][1], self.now)
 
     def test_planning_failure_waits_and_retries_without_landing(self):
         self.airborne('traverse')

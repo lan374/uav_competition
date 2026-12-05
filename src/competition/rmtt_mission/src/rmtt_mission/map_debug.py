@@ -11,6 +11,7 @@ POSE = re.compile(r'Pose input: frame=(\S+) stamp=(' + NUMBER + r') age=(' + NUM
                   r')\) yaw=(' + NUMBER + r') rad accepted=(True|False)')
 TRANSITION = re.compile(r'Mission: \w+/\w* -> (\w+)/(\w*)')
 CLOCK = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3})')
+ROUTE_TARGET = re.compile(r'Carpet route: destination=(\w+) via_index=(\d+).*?target=\((' + NUMBER + r'), (' + NUMBER + r')\)')
 ENTRY = re.compile(r'entry=\((' + NUMBER + r'), (' + NUMBER + r')\)')
 
 
@@ -18,7 +19,7 @@ def map_settings(settings):
     b = settings['map']['bounds']
     margin = settings['flight']['vehicle_radius_m'] + settings['flight']['safety_clearance_m']
     return dict(bounds=[b[k] for k in ('x_min_m', 'x_max_m', 'y_min_m', 'y_max_m')],
-                start=settings['carpet_navigation']['start_xy_m'], via=settings['carpet_navigation']['via_xy_m'],
+                start=settings['carpet_navigation']['start_xy_m'], vias=settings['carpet_navigation']['via_points_xy_m'],
                 goal=settings['carpet_navigation']['goal_xy_m'], margin=margin,
                 radars=[dict(name=o['name'], x=o['x_m'], y=o['y_m'], radius=o['radius_m'],
                              planning_radius=o['radius_m'] + margin + settings['navigation']['planner']['radar_clearance_m']) for o in settings['map']['obstacles']])
@@ -51,6 +52,12 @@ def parse_log(path, settings):
         if not clock:
             continue
         stamp = datetime.strptime(clock[1], '%Y-%m-%d %H:%M:%S,%f').replace(tzinfo=SHANGHAI).timestamp()
+        target = ROUTE_TARGET.search(line)
+        if target:
+            phase, index, x, y = target.groups()
+            events.append(dict(stamp=stamp, kind='target', phase=phase, via_index=int(index),
+                               target=[float(x), float(y)], message='当前路线目标'))
+            continue
         transition = TRANSITION.search(line)
         if transition:
             events.append(dict(stamp=stamp, kind='transition', state=transition[1], phase=transition[2],
@@ -102,11 +109,14 @@ def render_log_map(data, output):
     for label, point, marker, color, offset in (
         ('首次定位', data['first'][1:3], 'D', '#6d50a4', (-65, -40)),
         ('比赛起点', m['start'], 's', '#23836e', (-90, 24)),
-        ('右下途经点', m['via'], 's', '#c47d13', (-110, -30)),
         ('比赛终点', m['goal'], '*', '#23836e', (-15, 24))):
         ax.scatter(*point, marker=marker, s=80, color=color, zorder=6)
         ax.annotate('%s (%.2f, %.2f)' % (label, *point), point, xytext=offset, textcoords='offset points',
                     fontproperties=font, fontsize=10, color=color, arrowprops=dict(arrowstyle='-', color=color))
+    for i, point in enumerate(m['vias'], 1):
+        ax.scatter(*point, marker='s', s=70, color='#c47d13', zorder=6)
+        ax.annotate('途经点%d (%.2f, %.2f)' % (i, *point), point, xytext=(10, -25),
+                    textcoords='offset points', fontproperties=font, fontsize=10, color='#99600c')
     ax.scatter(0, 0, color='#475569', s=16)
     ax.text(.05, -.08, '原点', fontproperties=font, color='#475569')
     ax.scatter(reference[1], reference[2], s=75, color='#c47d13', zorder=7)

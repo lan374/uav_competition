@@ -405,6 +405,7 @@ class CompetitionMission:
                 return False
             # Receiving the new pose ends forward crossing even if planning
             # needs to wait. A map/route issue must not trigger landing here.
+            self.via_index = 0
             self.carpet_goal_phase = 'to_start'
             self.route_retry_at = now
             self.stage_since = now
@@ -417,7 +418,8 @@ class CompetitionMission:
         if now < getattr(self, 'route_retry_at', now):
             return
         target_phase = getattr(self, 'carpet_goal_phase', 'to_start')
-        target = self.carpet[{'to_start': 'start_xy_m', 'to_via': 'via_xy_m', 'to_goal': 'goal_xy_m'}[target_phase]]
+        target = (self.carpet['via_points_xy_m'][getattr(self, 'via_index', 0)] if target_phase == 'to_via'
+                  else self.carpet['goal_xy_m' if target_phase == 'to_goal' else 'start_xy_m'])
         p, _ = pose_values(self.pose)
         try:
             if self.in_radar(p[:2]):
@@ -438,6 +440,8 @@ class CompetitionMission:
             self.send_route(target, now)
             self.transition('CARPET', target_phase, now)
             self.reason = 'Following route to carpet ' + target_phase[3:]
+            if target_phase == 'to_via':
+                self.reason += ' %d/%d' % (getattr(self, 'via_index', 0) + 1, len(self.carpet['via_points_xy_m']))
         except ValueError as exc:
             # Retry at the existing command timeout interval, not every 20 Hz tick.
             self.route_retry_at = now + rospy.Duration(self.validation['navigation_timeout_s'])
@@ -606,8 +610,8 @@ class CompetitionMission:
         self.cancel_navigation()
         self.velocity_pub.publish(Twist())
         points = self.planner.plan(position[:2], target)
-        rospy.loginfo('Carpet route: destination=%s start=(%.3f, %.3f) target=(%.3f, %.3f) points=%s',
-                      getattr(self, 'carpet_goal_phase', self.phase), position[0], position[1],
+        rospy.loginfo('Carpet route: destination=%s via_index=%d start=(%.3f, %.3f) target=(%.3f, %.3f) points=%s',
+                      getattr(self, 'carpet_goal_phase', self.phase), getattr(self, 'via_index', 0), position[0], position[1],
                       target[0], target[1], points)
         self.route += 1
         path = Path()
@@ -748,7 +752,12 @@ class CompetitionMission:
             return result
         if self.nav.status == 'reached':
             if self.phase in ('to_start', 'to_via'):
-                self.carpet_goal_phase = 'to_via' if self.phase == 'to_start' else 'to_goal'
+                if self.phase == 'to_start':
+                    self.via_index = 0
+                else:
+                    self.via_index = getattr(self, 'via_index', 0) + 1
+                self.carpet_goal_phase = ('to_via' if self.via_index < len(self.carpet['via_points_xy_m'])
+                                          else 'to_goal')
                 self.transition('CARPET', 'plan', now)
                 self.prepare_carpet_route(now)
             else:
@@ -843,7 +852,7 @@ class CompetitionMission:
             self.status_pub.publish(String(data=json.dumps(dict(
                 state=self.state, phase=self.phase, stage=('ring' if self.state == 'RING' else
                 'carpet' if self.state == 'CARPET' else self.state.lower()),
-                route=self.route, reason=self.reason, stamp=now.to_sec(),
+                route=self.route, reason=self.reason, stamp=now.to_sec(), via_index=getattr(self, 'via_index', 0),
                 use_yaw=self.servo.use_yaw, stable_pose_frames=self.stable_poses,
                 vision_reason=self.image_reason, servo_phase=self.servo.phase,
                 target_lock_frames=self.target_lock_count,

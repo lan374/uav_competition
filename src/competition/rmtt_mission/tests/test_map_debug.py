@@ -18,7 +18,7 @@ class MapDebugTest(unittest.TestCase):
         m = map_settings(self.settings)
         self.assertEqual(m['start'], [-1.25, -1.25])
         self.assertEqual(m['goal'], [1.25, 1.25])
-        self.assertEqual(m['via'], [1.20, -1.25])
+        self.assertEqual(m['vias'], [[.40, -1.10], [1.05, -.40]])
         self.assertEqual(m['bounds'], [-1.5, 1.5, -1.5, 1.5])
         self.assertEqual(m['radars'][0]['x'], -.3)
         self.assertEqual(m['radars'][0]['y'], -.45)
@@ -80,6 +80,28 @@ class MapDebugTest(unittest.TestCase):
                           reason='Entering carpet: position=(-1.56, 1.35), entry=(-1.35, 1.35)'))
         self.assertEqual(state.snapshot()['entry'], [-1.35, 1.35])
         json.dumps(state.snapshot(), allow_nan=False)
+
+    def test_live_map_records_waypoint_change_without_phase_change(self):
+        state = LiveState(self.settings, '/pose')
+        state.status(dict(state='CARPET', phase='to_via', via_index=0, stamp=100))
+        state.status(dict(state='CARPET', phase='to_via', via_index=1, stamp=101))
+        snapshot = state.snapshot()
+        self.assertEqual(snapshot['mission']['via_index'], 1)
+        self.assertEqual([e['via_index'] for e in snapshot['events']], [0, 1])
+
+    def test_replay_records_actual_second_waypoint_target_from_route_log(self):
+        text = """[rosout][INFO] 2026-12-05 14:00:00,000: Pose input: frame=map stamp=1796450400.0 age=0.001 s xyz=(0.400, -1.100, 1.500) yaw=+0.000 rad accepted=True
+[rosout][INFO] 2026-12-05 14:00:00,100: Carpet route: destination=to_via via_index=1 start=(0.400, -1.100) target=(1.050, -0.400) points=[(0.4, -1.1), (1.05, -0.4)]
+[rosout][INFO] 2026-12-05 14:00:00,101: Mission: CARPET/plan -> CARPET/to_via
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'gate_mission-mission-2.log'
+            path.write_text(text)
+            data = parse_log(path, self.settings)
+        target = next(e for e in data['events'] if e['kind'] == 'target')
+        self.assertEqual(target['via_index'], 1)
+        self.assertEqual(target['target'], [1.05, -.4])
+        self.assertEqual(data['route'], [])  # No unrecorded path is invented.
 
     def test_monitor_has_no_flight_publishers_or_service_calls(self):
         path = helpers.ROOT / 'rmtt_mission/scripts/map_debug_node.py'

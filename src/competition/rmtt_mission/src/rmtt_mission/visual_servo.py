@@ -242,10 +242,12 @@ def validate_competition_settings(settings):
     positive({'search_height_m': f.get('search_height_m', f['fixed_height_m'])}, ('search_height_m',))
     positive(c, ('forward_command', 'height_tolerance_m', 'descent_command'))
     positive(settings['navigation']['safety'], ('pose_timeout_s', 'command_timeout_s'))
-    via = settings['carpet_navigation']['via_xy_m']
-    if not isinstance(via, (list, tuple)) or len(via) != 2 or any(
-            isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in via):
-        raise ValueError('carpet_navigation/via_xy_m must contain two finite coordinates')
+    points = settings['carpet_navigation']['via_points_xy_m']
+    if not isinstance(points, list) or any(
+            not isinstance(p, (list, tuple)) or len(p) != 2 or any(
+                isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in p)
+            for p in points):
+        raise ValueError('carpet_navigation/via_points_xy_m must be a list of finite XY pairs')
     clearance = settings['navigation']['planner']['radar_clearance_m']
     if isinstance(clearance, bool) or not isinstance(clearance, (int, float)) or not math.isfinite(clearance) or clearance < 0:
         raise ValueError('navigation/planner/radar_clearance_m must be finite and nonnegative')

@@ -43,12 +43,12 @@ crossing:
 carpet_navigation:
   # 雷达判定按地图原始半径0.50米；规划独立增加绕行余量，无新增调参项。
   # 误入实际雷达区后固定直飞goal_xy_m并降落，不受下面正常完成策略影响。
-  via_xy_m: [1.20, -1.25] # 必经右下角；先到起点，再到此点，最后到终点
+  via_points_xy_m: [[0.40, -1.10], [1.05, -0.40]] # 顺序必经；避开地图角点
   land_at_finish: true     # 正常到终点降落；false仅用于明确需要悬停的测试
 
 navigation:
   planner:
-    radar_clearance_m: 0.0  # 规划半径0.50+机体0.10=0.60米；靠右下途经点绕行
+    radar_clearance_m: 0.0  # 规划半径0.50+机体0.10=0.60米；靠两个内收途经点绕行
   safety:
     pose_timeout_s: 0.8     # 定位有效期；超过后暂停，新定位到达即恢复，不取消路线
     command_timeout_s: 0.8  # 导航状态/指令有效期；超时输出零指令等待恢复
