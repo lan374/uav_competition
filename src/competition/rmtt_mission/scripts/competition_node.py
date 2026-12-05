@@ -562,11 +562,19 @@ class CompetitionMission:
         bearing = observation['bearing']
         if self.servo.use_yaw:
             self.heading_search_state().observe(bearing, yaw, self.initial_yaw + self.servo.fixed_yaw)
-        # Camera right/down/forward has already become body forward/left/up.
-        # Hold heading and translate left/right; never chase image y with altitude.
-        result.linear.y = clip(self.visual['lateral_gain'] * math.tan(bearing),
-                               self.visual['max_lateral_command'])
+        # The observation is in the live body frame. In initial-yaw mode,
+        # project its ray onto reference left/right, then rotate the requested
+        # lateral velocity back to the body frame while yaw is being restored.
         heading_error = wrap(self.initial_yaw + self.servo.fixed_yaw - yaw)
+        reference_bearing = wrap(bearing - heading_error)
+        if self.servo.use_yaw:
+            lateral = clip(self.visual['lateral_gain'] * math.sin(reference_bearing),
+                           self.visual['max_lateral_command'])
+            result.linear.x = -math.sin(heading_error) * lateral
+            result.linear.y = math.cos(heading_error) * lateral
+        else:
+            result.linear.y = clip(self.visual['lateral_gain'] * math.tan(bearing),
+                                   self.visual['max_lateral_command'])
         if self.servo.use_yaw and self.fresh_imu(now):
             result.angular.z = clip(self.visual['yaw_gain'] * heading_error,
                                     min(self.visual['max_yaw_command'], self.limits['angular_z']))
@@ -575,10 +583,10 @@ class CompetitionMission:
             aligned = aligned and self.fresh_imu(now) and abs(heading_error) <= self.visual['yaw_tolerance_rad']
         self.reason = 'Horizontal alignment: bearing=%+.1f deg' % math.degrees(bearing)
         if self.servo.use_yaw:
-            self.reason += ', initial-heading error=%+.1f deg' % math.degrees(heading_error)
-        rospy.loginfo_throttle(1.0, self.reason)
+            self.reason += ', reference bearing=%+.1f deg, initial-heading error=%+.1f deg' % (
+                math.degrees(reference_bearing), math.degrees(heading_error))
         if aligned:
-            result.linear.y = 0.0
+            result.linear.x = result.linear.y = 0.0
             if getattr(self, 'aligned_since', None) is None:
                 self.aligned_since = now
             if (now - self.aligned_since).to_sec() >= self.visual['alignment_settle_s']:
@@ -589,6 +597,8 @@ class CompetitionMission:
                 result.linear.z = self.height_command()
         else:
             self.aligned_since = None
+        rospy.loginfo_throttle(1.0, self.reason + ', body_xy=(%+.3f, %+.3f)' % (
+            result.linear.x, result.linear.y))
         return result
 
     def send_route(self, target, now):

@@ -39,7 +39,7 @@ class HeadingSearchTest(unittest.TestCase):
         command = self.step(100, bearing=.1, yaw=.4)
         self.assertLess(command.angular.z, 0)
         self.assertGreater(command.linear.y, 0)
-        self.assertEqual(command.linear.x, 0)
+        self.assertAlmostEqual(math.cos(.4) * command.linear.x - math.sin(.4) * command.linear.y, 0)
         command = self.step(100.1, yaw=.4)
         self.assertLess(command.angular.z, 0)
         # Missing-circle search is lateral in the reference frame during rotation.
@@ -47,6 +47,41 @@ class HeadingSearchTest(unittest.TestCase):
         self.assertAlmostEqual(map_forward, 0)
         self.assertGreater(command.linear.y, 0)
         self.assertFalse(self.m.heading_search.command(100.1, .4, 0)[2])
+
+    def test_alignment_is_pure_reference_lateral_for_both_yaws_and_wrap(self):
+        for reference, yaw, bearing in ((0, .4, .1), (0, -.4, -.1),
+                                         (1.2, 1.5, -.1),
+                                         (math.pi - .02, -math.pi + .2, .1)):
+            with self.subTest(reference=reference, yaw=yaw):
+                self.m.initial_yaw = reference
+                command = self.step(100, bearing=bearing, yaw=yaw)
+                wx = math.cos(yaw) * command.linear.x - math.sin(yaw) * command.linear.y
+                wy = math.sin(yaw) * command.linear.x + math.cos(yaw) * command.linear.y
+                forward = math.cos(reference) * wx + math.sin(reference) * wy
+                lateral = -math.sin(reference) * wx + math.cos(reference) * wy
+                self.assertAlmostEqual(forward, 0)
+                self.assertGreater(lateral * math.sin(yaw + bearing - reference), 0)
+                self.assertLessEqual(math.hypot(command.linear.x, command.linear.y),
+                                     self.m.visual['max_lateral_command'] + 1e-12)
+                self.assertEqual(command.linear.z, 0)
+
+    def test_alignment_side_uses_reference_not_live_camera_side(self):
+        # Camera sees the target right, but relative to the initial heading it
+        # lies left. Translating camera-right here would be the wrong search.
+        command = self.step(100, bearing=-.1, yaw=.4)
+        self.assertGreater(command.linear.y, 0)
+        self.assertLess(command.angular.z, 0)
+        # A ray >90deg from reference must not invert the lateral sign.
+        command = self.step(100.1, bearing=.1, yaw=2.)
+        self.assertGreater(math.sin(2.) * command.linear.x + math.cos(2.) * command.linear.y, 0)
+
+    def test_alignment_confirmation_clears_both_body_components(self):
+        self.m.initial_yaw = .5
+        first = self.step(100, bearing=.01, yaw=.51)
+        self.assertEqual((first.linear.x, first.linear.y), (0, 0))
+        final = self.step(100.4, bearing=.01, yaw=.51)
+        self.assertEqual(self.m.phase, 'descend')
+        self.assertEqual((final.linear.x, final.linear.y), (0, 0))
 
     def test_centered_ring_cannot_commit_with_wrong_heading(self):
         self.step(100, bearing=0, yaw=.2)
