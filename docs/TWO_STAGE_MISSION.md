@@ -32,7 +32,7 @@
 - 起点 `[-1.25,-1.25]`，终点 `[1.25,1.25]`；本次裁判的两处判定半径都是 0.35 米。
 - 雷达区为 `[-0.30,-0.45,0.50]`、`[0.35,0.55,0.50]`，依次是 x、y、半径。
 - 我们的到点水平容差为 0.15 米，小于裁判的 0.35 米；规划膨胀保留机体半径 0.10 米，额外间距降为 0。雷达有效规划半径为 0.60 米，毯内中心范围为 [-1.40,1.40] 米。
-- 到终点保持悬停，裁判停止计时；操作员可通过原有 `land_now` 服务降落。
+- 裁判到终点停止计时；任务主控默认到点降落（`land_at_finish=true`）。
 
 `score.py` 不得修改。上一轮对仓库副本的替换已撤销，用户提供的原件始终未修改。
 仓库历史副本使用另一组雷达坐标；本方案以本次用户提供的原件为裁判依据，运行原件，算法适配裁判。
@@ -124,7 +124,7 @@
 飞机落地后重启 PROGRAM 读取参数，不在运行中热加载。
 
 ```bash
-python3 /home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/score.py
+./scripts/start_uav_referee.sh  # 独立终端，原版裁判；启动后保持运行
 ./scripts/start_uav_real_program.sh --preview
 # 正式运行入口和原有控制台保持不变。
 rosrun image_view image_view image:=/gate_mission/perception/debug_image

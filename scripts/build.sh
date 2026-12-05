@@ -7,7 +7,7 @@ MODE="${1:-real}"
 JOBS="${JOBS:-2}"
 case "$MODE" in
   -h|--help) printf 'Usage: %s [real|all]\nreal: competition and driver packages; all: also simulation and legacy packages.\n' "$0"; exit 0 ;;
-  real) PACKAGES=(--only-pkg-with-deps rmtt_mission rmtt_perception rmtt_navigation rmtt_driver rmtt_description rmtt_teleop) ;;
+  real) PACKAGES=(--only-pkg-with-deps rmtt_referee rmtt_mission rmtt_perception rmtt_navigation rmtt_driver rmtt_description rmtt_teleop) ;;
   all) PACKAGES=() ;;
   *) printf 'Error: unknown build mode: %s\n' "$MODE" >&2; exit 2 ;;
 esac

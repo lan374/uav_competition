@@ -13,6 +13,8 @@
 
 ## 从哪里开始
 
+- **独立裁判节点（本次提供的原版 score.py）**：[docs/REFEREE.md](docs/REFEREE.md)。单独终端运行 `./scripts/start_uav_referee.sh`。
+
 - **只读俯视地图与日志回放**：[docs/MAP_DEBUG.md](docs/MAP_DEBUG.md)。实时入口 `./scripts/open_uav_map.sh`，不改变飞行主控。
 
 - **实机策略与调参配置**：[config/mission.yaml](config/mission.yaml)。这是指向包内配置的相对链接，没有第二份副本。

@@ -1,0 +1,4 @@
+<launch>
+  <!-- Deliberately independent: no driver, mission controller or automatic flight. -->
+  <node pkg="rmtt_referee" type="score.py" name="score" output="log" />
+</launch>
