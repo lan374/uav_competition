@@ -31,8 +31,8 @@ flowchart LR
 - `config/mission.yaml` 链接到 `src/competition/rmtt_mission/config/mission.yaml`，两个入口编辑的是同一文件。
 - 相机内参、固定下倾角入口、跟踪开关、控制和地图参数仍在该文件。驱动自身的 camera_info 保留原配置。
 - `third_party/PythonRobotics` 是当前规划器使用的源码位置，由规划器按仓库布局定位。
-- `src/vendor` 内的 ROS 包参加构建；`archive` 有 `CATKIN_IGNORE`，且不在构建的 src 范围内。
-- 安装在系统中的 ROS Noetic TF2 是活动依赖。原工作区随附的 geometry2 源码留在 archive，避免再次覆盖系统 TF2。
+- `src/vendor` 内的 ROS 包参加构建；原归档目录已移除，历史内容可从 Git 获取。
+- 安装在系统中的 ROS Noetic TF2 是活动依赖。重复的 geometry2 源码已移除，不覆盖系统 TF2。
 
 ## 版本边界
 

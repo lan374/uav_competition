@@ -15,7 +15,7 @@
 | PythonRobotics | `third_party/PythonRobotics` |
 | 原入口脚本 | `scripts/`，改为默认读取本仓库环境 |
 | 原说明 | `docs/history/`，仅作历史记录，当前入口以根 README 为准 |
-| tt geometry2 与 `_ring_stack_wip` | `archive/tt_ws/`，不构建、不执行草稿生成器 |
+| tt geometry2 与 `_ring_stack_wip` | 曾迁入归档，2026-12-06 清理移除；历史内容保留在 Git 中 |
 
 同名包处理没有合并或覆盖任一方的代码：实机保留原包名，仿真副本更名，包内 CMake/package.xml、
 launch 引用、Python cfg 导入同步修改。原 `roslaunch rmtt_tracker ...` 的仿真示例现在使用
@@ -38,3 +38,6 @@ Hector 的 `quadrotor_plugins.gazebo.xacro` 是构建生成文件，清单单独
 
 `MIGRATION_SOURCES.json` 保存迁入前每个文件的来源和哈希；`MIGRATION_CHANGES.json` 列出在新仓库发生的
 路径/命名适配及新增文件，便于区别复制与修改。没有向远程仓库发布任何内容。
+
+2026-12-06：删除不参与构建的 `archive` 目录。系统 ROS TF2 依赖保持不变，迁移来源与原始哈希移入
+`MIGRATION_SOURCES.json` 的 `removed_files`，不再要求这些历史文件存在于当前工作树。

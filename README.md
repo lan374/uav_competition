@@ -98,7 +98,6 @@ src/legacy/          保留的原始教学和控制示例
 src/vendor/          ROS 依赖源码
 third_party/         第三方算法及许可证
 docs/                使用说明与历史记录
-archive/             已归档资料
 ```
 
 `legacy` 表示原始实现来源，不表示相关功能已删除。第三方代码保留原许可证和来源信息。
