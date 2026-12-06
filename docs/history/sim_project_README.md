@@ -88,7 +88,7 @@ catkin_make_isolated --pkg rmtt_navigation rmtt_mission
 
 ```bash
 source /opt/ros/noetic/setup.bash
-source /home/yl/my_project/tt_ws/devel_isolated/setup.bash
+source devel_isolated/setup.bash  # 从当前仓库根目录执行
 roslaunch rmtt_driver rmtt_bringup.launch
 ```
 
@@ -121,7 +121,7 @@ roslaunch rmtt_driver rmtt_bringup.launch
 ```
 
 服务为 `/gate_mission/mission/start`、`/abort`、`/land_now`（后两者同样带 `/gate_mission/mission` 前缀）。
-完整操作与参数说明见 [两阶段说明](TWO_STAGE_MISSION.md)。
+完整操作与参数说明见 [两阶段说明](../TWO_STAGE_MISSION.md)。
 
 ### 虚实结合
 
@@ -152,4 +152,4 @@ roslaunch hector_quadrotor_demo sim_real.launch
 
 ## Copyright
 
-Please check [here](LICENSE.txt).
+原说明引用 `LICENSE.txt`，迁入资料中未提供该文件。各第三方组件以其随附许可证为准。

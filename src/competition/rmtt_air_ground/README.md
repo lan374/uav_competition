@@ -1,34 +1,34 @@
-# 空地协同（独立接入）
+# 空地协同
 
-真实无人机继续使用现有启动流程；本包只控制 Gazebo 小车。
-复用原示例的场景、小车模型与 `show_tello.py` 位置同步。
-无人机显示模型不加载飞行控制器或相机插件。
+将真实无人机的 `/pose` 同步到 Gazebo，并驱动虚拟小车跟随无人机的水平位置。
+复用原场景、小车模型和位置显示脚本；独立于实机飞行主控。
 
-首次添加包后编译：
+## 启动
+
+完成仓库全量构建并加载环境后，先启动实机驱动，再另开终端运行：
 
 ```bash
-cd /home/yl/my_project/uav_competition
-source /opt/ros/noetic/setup.bash
-CCACHE_DIR=/tmp/rmtt-air-ground-ccache catkin_make_isolated --merge --only-pkg-with-deps rmtt_air_ground
-source devel_isolated/setup.bash
 roslaunch rmtt_air_ground air_ground.launch
 ```
 
-与真实飞机连接同一个 ROS master，在启动实机任务前打开。
-不要同时运行旧的 `sim_real.launch` 或其他小车速度发布节点。
-若已经运行旧场景，只启动跟随：`roslaunch rmtt_air_ground follow.launch`；
-旧场景的仿真时钟需另行核实，不推荐在实机任务运行中切换时钟。
+已有兼容场景时，可只启动跟随节点：
 
-行为：首次收到 `/pose` 和 `/tianbot_mini/odom` 后开始跟随；
-只使用 XY，转到目标方向后前进，进入停车距离后停车。
-无人机位置停止更新后保留最后目标，小车可继续到达终点。
-这也意味着定位中断时小车仍前往最后位置，不代表无人机仍在那里。
-关闭节点会发送停车指令。
+```bash
+roslaunch rmtt_air_ground follow.launch
+```
 
-坐标沿用原例：定位毯 `/pose` 的 XY 直接对应 Gazebo world；
-小车原模型使用 `odometrySource=world`，因此里程计与目标使用同一组世界坐标。
-不需要从飞行起点扣偏移，不使用无人机的机体坐标或高度。
-直接跟随不做小车避障；无人机导航绕雷达逻辑仍由原任务负责。
+同一时刻只运行一套小车控制器。所有节点使用同一个 ROS master；master 重启后，
+重新启动整个 `air_ground.launch`。需要频繁重启驱动时，可先单独运行并保持 `roscore`。
 
-仅新增 `config/follow.yaml` 中三个小车参数：最大速度、转向增益、停车距离。
-不修改无人机配置、穿环/导航代码、裁判或 `score.py`。
+## 接口与参数
+
+- 输入：无人机 `/pose`、小车 `/tianbot_mini/odom`。
+- 输出：小车 `/tianbot_mini/cmd_vel`。
+- 使用定位毯 XY 作为 Gazebo world 坐标，不使用无人机高度控制小车。
+- 获取定位后开始直接跟随，进入停车距离后停车；不保存无人机路径、不做小车避障。
+- 定位停止更新时保留最后目标；任务结束后仍接收新定位，目前没有终点锁定。
+
+[config/follow.yaml](config/follow.yaml) 提供最大速度、转向增益和停车距离三个参数。
+[launch/air_ground.launch](launch/air_ground.launch) 提供场景和跟随的完整入口。
+
+接入过程与历史排查见 [开发记录](../../../docs/history/AIR_GROUND_NOTES.md)。

@@ -4,7 +4,7 @@ Start the real-drone driver separately, then run:
 
 ```bash
 source /opt/ros/noetic/setup.bash
-source ~/my_project/tt_ws/devel_isolated/setup.bash
+source devel_isolated/setup.bash  # 从当前仓库根目录执行
 roslaunch rmtt_tracker rmtt_circle_tracker.launch
 ```
 

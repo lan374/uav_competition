@@ -1,5 +1,7 @@
 # 实机两阶段任务
 
+<!-- /private/... 为本机外部路径占位，请替换为实际位置；相关资料未随仓库分发。 -->
+
 本分支的 yaw 行为以 [起始 yaw 对照测试](YAW_BRANCH_TESTS.md) 为准：默认启用起始航向基准，首次旋转找环，之后回正与横移同时进行；两者均对齐后才降高。以下通用流程和历史默认说明中涉及 `use_yaw` 的部分由此覆盖。
 
 实机日常配置统一在 `config/mission.yaml`（指向包内同一文件），保留策略、方向、动作速度、控制响应、圆半径范围和到点条件等现场调参项。
@@ -158,11 +160,11 @@ MPLCONFIGDIR=/tmp/rmtt-mpl /usr/bin/python3 -m unittest discover \
 
 以下资料用作算法和比赛数据的参考，其中的操作步骤没有在本次自动执行。
 
-- [圆环穿越实验手册](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/8_无人机圆环穿越实验手册.pdf)
-- [路径跟踪实验手册](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/11_无人机路径跟踪实验手册.pdf)
-- [路径规划实验手册](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/12_无人机路径规划实验手册.pdf)
-- [课程比赛规则](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/15_课程比赛规则.pdf)
-- [本次提供的裁判代码](/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/score.py)
+- [圆环穿越实验手册](/private/reference/8_无人机圆环穿越实验手册.pdf)
+- [路径跟踪实验手册](/private/reference/11_无人机路径跟踪实验手册.pdf)
+- [路径规划实验手册](/private/reference/12_无人机路径规划实验手册.pdf)
+- [课程比赛规则](/private/reference/15_课程比赛规则.pdf)
+- [本次提供的裁判代码](/private/reference/score.py)
 
 当前导航水平指令上限为0.25，由`navigation_linear_xy`单独控制；穿环上限仍0.15。
 接近各段目标时减速的逻辑、两个途经点顺序及到点降落保持不变。指令值不等于实际米/秒。

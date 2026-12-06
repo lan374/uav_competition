@@ -1,7 +1,9 @@
 # 独立裁判节点
 
+<!-- /private/... 为本机外部路径占位，请替换为实际位置；相关资料未随仓库分发。 -->
+
 使用本次提供的原版文件：
-`/home/yl/Documents/xwechat_files/wxid_5i4mn827cef022_efbf/msg/file/2026-11/score.py`。
+`/private/reference/score.py`。
 仓库运行副本为 `src/competition/rmtt_referee/scripts/score.py`，逐字节复制，未改逻辑或参数。
 SHA-256：`357e6fd5ce0366daa1018fc2fbac3f3356f6c8b6bb85e0c336e2debd714478d4`。
 历史 `rmtt_tracker/scripts/score.py` 不作为这个入口的裁判，也未改动。

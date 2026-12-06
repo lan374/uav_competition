@@ -226,7 +226,7 @@ MPLCONFIGDIR=/tmp/rmtt-mpl /usr/bin/python3 -m unittest discover -s src/competit
 
 # 迁移验证（2026-12-03）
 
-验证目录：`/home/yl/my_project/uav_competition`。原算法提交为 `096b2b7`。
+验证目录：仓库根目录。原算法提交为 `096b2b7`。
 以下结果只代表本机构建与离线检查；未启动实机驱动、飞行任务或 Gazebo 运行场景。
 
 | 检查 | 结果 |

@@ -1,5 +1,7 @@
 # 只读俯视地图调试
 
+<!-- /private/... 为本机外部路径占位，请替换为实际位置；相关资料未随仓库分发。 -->
+
 当前修改位于 `codex/initial-yaw-ring-crossing`。界面独立于飞行主控运行，不修改穿环检测、搜索、控制、导航或 mission.yaml。
 不发布飞行指令，不调用起飞、降落或任务服务。浏览器服务仅绑定本机 127.0.0.1。
 
@@ -8,7 +10,7 @@
 驱动按原方式运行后，另开终端：
 
 ```bash
-cd /home/yl/my_project/uav_competition
+# 在仓库根目录执行以下命令
 ./scripts/open_uav_map.sh
 ```
 
@@ -16,7 +18,7 @@ cd /home/yl/my_project/uav_competition
 界面只订阅 `/pose`、`/gate_mission/navigation/path` 和 `/gate_mission/mission/status`。
 没有新定位时明确显示等待，不拿历史日志假装当前位置。任务主控未运行时，定位和地图仍可显示，目标/路线等待实际消息。
 若已占用默认端口，可加 `--port 8769`。通过 `--pose-topic`、`--path-topic`、`--status-topic` 改监听话题。
-使用非默认比赛配置时加 `--config /绝对路径/mission.yaml`，确保地图与本轮实际程序一致。
+使用非默认比赛配置时加 `--config /private/config/mission.yaml`，确保地图与本轮实际程序一致。
 
 支持当前位置、地图航向箭头、首次定位、轨迹、最近收到的规划路径、当前目标与距离、任务阶段。
 地图 x 向右、y 向上，坐标完全使用 /pose 原值，不交换/取反；航向也取 /pose 四元数，不混用起飞 IMU 的 yaw。
@@ -27,8 +29,8 @@ cd /home/yl/my_project/uav_competition
 ## 日志回放与导出
 
 ```bash
-./scripts/open_uav_map.sh --log /home/yl/.ros/log/latest --port 8768
-./scripts/open_uav_map.sh --log /home/yl/.ros/log/latest --export logs/map_debug/latest-map.png
+./scripts/open_uav_map.sh --log /private/ros/log/latest --port 8768
+./scripts/open_uav_map.sh --log /private/ros/log/latest --export logs/map_debug/latest-map.png
 ```
 
 `--log` 支持 ROS 运行目录或具体 mission 日志，不需要 ROS master；`--export` 导出后退出，不开网络服务。
@@ -47,7 +49,7 @@ roslaunch rmtt_mission map_debug.launch
 
 ## 2026-12-05 本轮位置核对
 
-数据源：`/home/yl/.ros/log/ec876998-f05a-11f1-82f3-2de85fb8df5d/gate_mission-mission-2.log`，共 126 条地图定位采样。
+数据源：`/private/ros/log/ec876998-f05a-11f1-82f3-2de85fb8df5d/gate_mission-mission-2.log`，共 126 条地图定位采样。
 
 - 首次定位：11:22:04.373，`(-1.21, -1.55)`，z=1.42 米，地图 yaw 约 83.0°。
 - 比赛路径起点：`(-1.25, -1.25)`；终点：`(1.25, 1.25)`。
